@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DynamicScreenshot.App/DynamicScreenshot.App.csproj" />
+    <Project Path="src/DynamicScreenshot.Core/DynamicScreenshot.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DynamicScreenshot.Core.Tests/DynamicScreenshot.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,143 @@
+<Window x:Class="DynamicScreenshot.App.Capture.CaptureOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:DynamicScreenshot.App.Controls"
+        Title="Dynamic Screenshot — capture"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
+        Background="Black" Cursor="Cross" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="{StaticResource UiFont}" FontSize="13" Foreground="{StaticResource Brush.Text}"
+        Left="0" Top="0" Width="100" Height="100">
+    <Grid x:Name="Root" Background="Black">
+
+        <!-- Frozen snapshot of this monitor, shown 1:1 in physical pixels. -->
+        <Canvas x:Name="ImageLayer" IsHitTestVisible="False">
+            <Image x:Name="SharpImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        </Canvas>
+
+        <!-- Soft blur + dim everywhere except the hovered/selected area (cut out with a clip). -->
+        <Canvas x:Name="Veil" IsHitTestVisible="False">
+            <Image x:Name="BlurImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear">
+                <Image.Effect>
+                    <BlurEffect x:Name="BlurFx" Radius="10" KernelType="Gaussian" RenderingBias="Performance"/>
+                </Image.Effect>
+            </Image>
+            <Rectangle x:Name="DimRect" Fill="Black" Opacity="0.35"/>
+        </Canvas>
+
+        <Canvas x:Name="ChromeLayer">
+            <!-- Smart window / panel suggestion -->
+            <Rectangle x:Name="HoverFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="2" Fill="#145B8CFF"
+                       RadiusX="2" RadiusY="2" IsHitTestVisible="False" Visibility="Collapsed"/>
+            <Border x:Name="HoverLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="HoverTitle" FontWeight="SemiBold" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="HoverSize" Margin="8,0,0,0" Foreground="{StaticResource Brush.TextSecondary}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Selection -->
+            <Rectangle x:Name="SelectionFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5"
+                       IsHitTestVisible="False" Visibility="Collapsed"/>
+            <Canvas x:Name="HandleLayer" IsHitTestVisible="False" Visibility="Collapsed"/>
+            <Border x:Name="SizeLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
+                <TextBlock x:Name="SizeText" FontWeight="SemiBold"/>
+            </Border>
+
+            <!-- Extension handles: drag to keep scrolling, click for one step -->
+            <Border x:Name="TabUp" Style="{StaticResource ExtendTab}" Tag="Up" Visibility="Collapsed"
+                    ToolTip="Extend upward — drag, or click for one step">
+                <controls:IconGlyph Data="{StaticResource Icon.ChevronUp}" IconSize="16" StrokeWidth="2.6"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Border x:Name="TabDown" Style="{StaticResource ExtendTab}" Tag="Down" Visibility="Collapsed"
+                    ToolTip="Extend downward — drag, or click for one step">
+                <controls:IconGlyph Data="{StaticResource Icon.ChevronDown}" IconSize="16" StrokeWidth="2.6"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Border x:Name="TabLeft" Style="{StaticResource ExtendTabVertical}" Tag="Left" Visibility="Collapsed"
+                    ToolTip="Extend to the left — drag, or click for one step">
+                <controls:IconGlyph Data="{StaticResource Icon.ChevronLeft}" IconSize="16" StrokeWidth="2.6"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Border x:Name="TabRight" Style="{StaticResource ExtendTabVertical}" Tag="Right" Visibility="Collapsed"
+                    ToolTip="Extend to the right — drag, or click for one step">
+                <controls:IconGlyph Data="{StaticResource Icon.ChevronRight}" IconSize="16" StrokeWidth="2.6"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+
+            <!-- Capture controls (capture-only; editing tools appear after the capture) -->
+            <Border x:Name="Hud" Style="{StaticResource OverlayHud}" Visibility="Collapsed">
+                <Grid>
+                    <StackPanel x:Name="SelectionActions" Orientation="Horizontal">
+                        <Button Style="{StaticResource HudAccentButton}" Click="OnCaptureClick" ToolTip="Capture this area (Enter)">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:IconGlyph Data="{StaticResource Icon.Check}" IconSize="16" StrokeWidth="2.4" VerticalAlignment="Center"/>
+                                <TextBlock Text="Capture" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource HudButton}" Click="OnCopyClick" ToolTip="Copy to clipboard (Ctrl+C)">
+                            <controls:IconGlyph Data="{StaticResource Icon.Copy}" IconSize="18"/>
+                        </Button>
+                        <Button Style="{StaticResource HudButton}" Click="OnScrollCaptureClick"
+                                ToolTip="Scrolling capture: scrolls the content and stitches it automatically (Space)">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:IconGlyph Data="{StaticResource Icon.AutoDown}" IconSize="18" VerticalAlignment="Center"/>
+                                <TextBlock Text="Scroll capture" Margin="6,0,2,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Rectangle Style="{StaticResource HudDivider}"/>
+                        <Button Style="{StaticResource HudButton}" Click="OnCancelClick" ToolTip="Cancel (Esc)">
+                            <controls:IconGlyph Data="{StaticResource Icon.Close}" IconSize="18"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel x:Name="LiveActions" Orientation="Horizontal" Visibility="Collapsed">
+                        <Ellipse x:Name="LiveDot" Width="9" Height="9" Margin="9,0" Fill="{StaticResource Brush.Accent}" VerticalAlignment="Center"/>
+                        <StackPanel Width="230" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock x:Name="LiveSize" FontWeight="SemiBold" Text="Starting…"/>
+                            <TextBlock x:Name="LiveStatus" FontSize="11" Foreground="{StaticResource Brush.TextSecondary}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <Button x:Name="AutoButton" Style="{StaticResource HudButton}" Click="OnAutoToggleClick" ToolTip="Auto-scroll on/off (Space)">
+                            <controls:IconGlyph x:Name="AutoIcon" Data="{StaticResource Icon.AutoDown}" IconSize="18"/>
+                        </Button>
+                        <Button x:Name="PauseButton" Style="{StaticResource HudButton}" Click="OnPauseClick" ToolTip="Pause / resume (P)">
+                            <controls:IconGlyph x:Name="PauseIcon" Data="{StaticResource Icon.Pause}" IconSize="18"/>
+                        </Button>
+                        <Rectangle Style="{StaticResource HudDivider}"/>
+                        <Button Style="{StaticResource HudAccentButton}" Click="OnFinishClick" ToolTip="Finish and open the editor (Enter)">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:IconGlyph Data="{StaticResource Icon.Check}" IconSize="16" StrokeWidth="2.4" VerticalAlignment="Center"/>
+                                <TextBlock Text="Done" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource HudButton}" Click="OnCancelClick" ToolTip="Discard (Esc twice)">
+                            <controls:IconGlyph Data="{StaticResource Icon.Close}" IconSize="18"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Live preview of the growing screenshot -->
+            <Border x:Name="PreviewCard" Style="{StaticResource OverlayCard}" Visibility="Collapsed" IsHitTestVisible="False">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="LIVE PREVIEW" FontSize="10" FontWeight="SemiBold"
+                               Foreground="{StaticResource Brush.TextMuted}" Margin="2,0,0,7"/>
+                    <Border Background="{StaticResource Brush.Canvas}" CornerRadius="5" ClipToBounds="True">
+                        <Image x:Name="PreviewImage" Stretch="Uniform" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                </DockPanel>
+            </Border>
+
+            <Border x:Name="HintPill" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Padding="12,6">
+                <StackPanel Orientation="Horizontal">
+                    <controls:IconGlyph Data="{StaticResource Icon.Logo}" IconSize="16" Foreground="{StaticResource Brush.AccentText}"
+                                        VerticalAlignment="Center"/>
+                    <TextBlock x:Name="HintText" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Text="Drag to select an area  ·  Click a window or panel  ·  Esc to cancel"/>
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>

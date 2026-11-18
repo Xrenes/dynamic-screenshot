@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Test and coverage output
+TestResults/
+coverage*/
+*.coverage
+*.cobertura.xml
+
+# Self-test reports (may contain screenshots of the local desktop)
+selftest/
+
+# Local tooling
+.claude/

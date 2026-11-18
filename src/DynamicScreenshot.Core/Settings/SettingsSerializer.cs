@@ -1,0 +1,119 @@
+using System.Text.Json;
+using DynamicScreenshot.Core.Export;
+
+namespace DynamicScreenshot.Core.Settings;
+
+/// <summary>
+/// Reads and writes settings as JSON. Reading is tolerant: missing or invalid values fall back to defaults,
+/// and a corrupt file never prevents the app from starting.
+/// </summary>
+public static class SettingsSerializer
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    public static string Serialize(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var normalized = settings.Normalize();
+        var document = new SettingsDocument
+        {
+            Hotkey = normalized.Hotkey.ToString(),
+            BlurStrength = normalized.BlurStrength,
+            DimOpacity = normalized.DimOpacity,
+            SaveFolder = normalized.SaveFolder,
+            DefaultFormat = normalized.DefaultFormat.ToString(),
+            JpegQuality = normalized.JpegQuality,
+            PdfLayout = normalized.PdfLayout.ToString(),
+            PdfPaper = normalized.PdfPaper.ToString(),
+            PdfOrientation = normalized.PdfOrientation.ToString(),
+            LaunchAtStartup = normalized.LaunchAtStartup,
+            ShowNotifications = normalized.ShowNotifications,
+            CopyToClipboardOnCapture = normalized.CopyToClipboardOnCapture,
+            ShowWelcome = normalized.ShowWelcome,
+        };
+        return JsonSerializer.Serialize(document, Options);
+    }
+
+    /// <summary>Returns false (and default settings) when the JSON is empty or unreadable.</summary>
+    public static bool TryDeserialize(string? json, out AppSettings settings)
+    {
+        var defaults = new AppSettings();
+        settings = defaults;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        SettingsDocument? document;
+        try
+        {
+            document = JsonSerializer.Deserialize<SettingsDocument>(json, Options);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (document is null)
+        {
+            return false;
+        }
+
+        settings = new AppSettings
+        {
+            Hotkey = HotkeyGesture.TryParse(document.Hotkey, out var hotkey) ? hotkey : defaults.Hotkey,
+            BlurStrength = document.BlurStrength ?? defaults.BlurStrength,
+            DimOpacity = document.DimOpacity ?? defaults.DimOpacity,
+            SaveFolder = document.SaveFolder ?? defaults.SaveFolder,
+            DefaultFormat = ParseEnum(document.DefaultFormat, defaults.DefaultFormat),
+            JpegQuality = document.JpegQuality ?? defaults.JpegQuality,
+            PdfLayout = ParseEnum(document.PdfLayout, defaults.PdfLayout),
+            PdfPaper = ParseEnum(document.PdfPaper, defaults.PdfPaper),
+            PdfOrientation = ParseEnum(document.PdfOrientation, defaults.PdfOrientation),
+            LaunchAtStartup = document.LaunchAtStartup ?? defaults.LaunchAtStartup,
+            ShowNotifications = document.ShowNotifications ?? defaults.ShowNotifications,
+            CopyToClipboardOnCapture = document.CopyToClipboardOnCapture ?? defaults.CopyToClipboardOnCapture,
+            ShowWelcome = document.ShowWelcome ?? defaults.ShowWelcome,
+        }.Normalize();
+        return true;
+    }
+
+    private static T ParseEnum<T>(string? value, T fallback)
+        where T : struct, Enum =>
+        Enum.TryParse<T>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : fallback;
+
+    private sealed class SettingsDocument
+    {
+        public string? Hotkey { get; set; }
+
+        public double? BlurStrength { get; set; }
+
+        public double? DimOpacity { get; set; }
+
+        public string? SaveFolder { get; set; }
+
+        public string? DefaultFormat { get; set; }
+
+        public int? JpegQuality { get; set; }
+
+        public string? PdfLayout { get; set; }
+
+        public string? PdfPaper { get; set; }
+
+        public string? PdfOrientation { get; set; }
+
+        public bool? LaunchAtStartup { get; set; }
+
+        public bool? ShowNotifications { get; set; }
+
+        public bool? CopyToClipboardOnCapture { get; set; }
+
+        public bool? ShowWelcome { get; set; }
+    }
+}

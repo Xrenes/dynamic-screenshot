@@ -1,0 +1,93 @@
+<UserControl x:Class="DynamicScreenshot.App.Editor.ExportPanel"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DynamicScreenshot.App.Controls"
+             Width="440">
+    <Border Style="{StaticResource DialogCard}" Margin="10">
+        <StackPanel>
+            <Grid Margin="0,0,0,14">
+                <TextBlock Text="Export" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button Style="{StaticResource IconButton}" HorizontalAlignment="Right" Click="OnCancel" ToolTip="Close (Esc)">
+                    <controls:IconGlyph Data="{StaticResource Icon.Close}" IconSize="16"/>
+                </Button>
+            </Grid>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="FORMAT"/>
+            <Border Style="{StaticResource SegmentHost}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="FormatPng" Style="{StaticResource Segment}" Content="PNG" Checked="OnOptionChanged"/>
+                    <RadioButton x:Name="FormatJpeg" Style="{StaticResource Segment}" Content="JPEG" Checked="OnOptionChanged"/>
+                    <RadioButton x:Name="FormatPdf" Style="{StaticResource Segment}" Content="PDF" Checked="OnOptionChanged"/>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="FormatHint" Style="{StaticResource HintText}" Margin="0,7,0,0"/>
+
+            <StackPanel x:Name="JpegOptions" Margin="0,16,0,0">
+                <Grid>
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="QUALITY"/>
+                    <TextBlock x:Name="QualityValue" HorizontalAlignment="Right" Foreground="{StaticResource Brush.TextSecondary}" FontSize="12"/>
+                </Grid>
+                <Slider x:Name="QualitySlider" Minimum="30" Maximum="100" ValueChanged="OnQualityChanged"/>
+            </StackPanel>
+
+            <StackPanel x:Name="PdfOptionsPanel" Margin="0,16,0,0">
+                <TextBlock Style="{StaticResource FieldLabel}" Text="PDF LAYOUT"/>
+                <Border Style="{StaticResource SegmentHost}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LayoutContinuous" Style="{StaticResource Segment}" Content="Single long page" Checked="OnOptionChanged"/>
+                        <RadioButton x:Name="LayoutMultipage" Style="{StaticResource Segment}" Content="Printable pages" Checked="OnOptionChanged"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="PaperOptions" Margin="0,14,0,0">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="PAPER"/>
+                    <Border Style="{StaticResource SegmentHost}">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="PaperA4" Style="{StaticResource Segment}" Content="A4" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="PaperLetter" Style="{StaticResource Segment}" Content="Letter" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="PaperLegal" Style="{StaticResource Segment}" Content="Legal" Checked="OnOptionChanged"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="ORIENTATION" Margin="0,14,0,8"/>
+                    <Border Style="{StaticResource SegmentHost}">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="OrientAuto" Style="{StaticResource Segment}" Content="Auto" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="OrientPortrait" Style="{StaticResource Segment}" Content="Portrait" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="OrientLandscape" Style="{StaticResource Segment}" Content="Landscape" Checked="OnOptionChanged"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <Border x:Name="PdfWarning" Style="{StaticResource WarningBox}" Margin="0,12,0,0" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="PdfWarningText" TextWrapping="Wrap" FontSize="12"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Use printable pages instead" Margin="0,8,0,0" Click="OnUseMultipage"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="SIZE" Margin="0,16,0,8"/>
+            <Border Style="{StaticResource SegmentHost}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="Size100" Style="{StaticResource Segment}" Content="100%" Checked="OnOptionChanged"/>
+                    <RadioButton x:Name="Size75" Style="{StaticResource Segment}" Content="75%" Checked="OnOptionChanged"/>
+                    <RadioButton x:Name="Size50" Style="{StaticResource Segment}" Content="50%" Checked="OnOptionChanged"/>
+                    <RadioButton x:Name="Size25" Style="{StaticResource Segment}" Content="25%" Checked="OnOptionChanged"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="OutputSummary" Margin="0,16,0,0" FontWeight="SemiBold"/>
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource Brush.Danger}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                <Button x:Name="QuickSaveButton" Style="{StaticResource SecondaryButton}" Click="OnQuickSave" Margin="0,0,8,0"
+                        ToolTip="Save straight into your screenshots folder">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:IconGlyph Data="{StaticResource Icon.Folder}" IconSize="15" VerticalAlignment="Center"/>
+                        <TextBlock Text="Quick save" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SaveAsButton" Style="{StaticResource AccentButton}" Click="OnSaveAs" Content="Save as…"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

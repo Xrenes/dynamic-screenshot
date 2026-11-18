@@ -1,0 +1,191 @@
+<Window x:Class="DynamicScreenshot.App.Editor.EditorWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:DynamicScreenshot.App.Controls"
+        xmlns:editor="clr-namespace:DynamicScreenshot.App.Editor"
+        Title="Dynamic Screenshot" Width="980" Height="680" MinWidth="600" MinHeight="420"
+        WindowStartupLocation="Manual" UseLayoutRounding="True"
+        Background="{StaticResource Brush.Window}" Foreground="{StaticResource Brush.Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13" Icon="/Assets/AppIcon.ico">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Border x:Name="Frame" BorderBrush="{StaticResource Brush.Border}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44"/>
+                <RowDefinition/>
+                <RowDefinition Height="30"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title bar: compact commands only -->
+            <Grid Background="{StaticResource Brush.Surface}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Margin="13,0,0,0" VerticalAlignment="Center">
+                    <controls:IconGlyph Data="{StaticResource Icon.Logo}" IconSize="20" StrokeWidth="2.3"
+                                        Foreground="{StaticResource Brush.Accent}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Dynamic Screenshot" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TitleDetail" Foreground="{StaticResource Brush.TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Style="{StaticResource IconButton}" Click="OnNewCapture" ToolTip="New capture">
+                        <controls:IconGlyph Data="{StaticResource Icon.NewCapture}"/>
+                    </Button>
+                    <Rectangle Style="{StaticResource TitleDivider}"/>
+                    <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Click="OnUndo" ToolTip="Undo (Ctrl+Z)" IsEnabled="False">
+                        <controls:IconGlyph Data="{StaticResource Icon.Undo}"/>
+                    </Button>
+                    <Button x:Name="RedoButton" Style="{StaticResource IconButton}" Click="OnRedo" ToolTip="Redo (Ctrl+Y)" IsEnabled="False">
+                        <controls:IconGlyph Data="{StaticResource Icon.Redo}"/>
+                    </Button>
+                    <Rectangle Style="{StaticResource TitleDivider}"/>
+                    <Button Style="{StaticResource IconButton}" Click="OnCopy" ToolTip="Copy image (Ctrl+C)">
+                        <controls:IconGlyph Data="{StaticResource Icon.Copy}"/>
+                    </Button>
+                    <Button Style="{StaticResource AccentButton}" Click="OnExport" Margin="8,0,10,0" VerticalAlignment="Center"
+                            ToolTip="Save as PNG, JPEG or PDF (Ctrl+S)">
+                        <StackPanel Orientation="Horizontal">
+                            <controls:IconGlyph Data="{StaticResource Icon.Save}" IconSize="16" StrokeWidth="2.3" VerticalAlignment="Center"/>
+                            <TextBlock Text="Export" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize">
+                        <controls:IconGlyph Data="{StaticResource Icon.Minimize}" IconSize="16"/>
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMaximize">
+                        <controls:IconGlyph x:Name="MaximizeIcon" Data="{StaticResource Icon.Maximize}" IconSize="14"/>
+                    </Button>
+                    <Button Style="{StaticResource CloseCaptionButton}" Click="OnCloseClick" ToolTip="Close">
+                        <controls:IconGlyph Data="{StaticResource Icon.Close}" IconSize="16"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Body: thin icon-only tool strip + canvas -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="46"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Border Background="{StaticResource Brush.Surface}" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,1,0">
+                    <StackPanel x:Name="ToolStrip" Margin="0,8" HorizontalAlignment="Center">
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Select" ToolTip="Select and move  (V)" Click="OnToolButtonClick" IsChecked="True">
+                            <controls:IconGlyph Data="{StaticResource Icon.Select}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Crop" ToolTip="Crop  (C)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Crop}"/>
+                        </RadioButton>
+                        <Rectangle Style="{StaticResource ToolDivider}"/>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Pen" ToolTip="Pen  (P)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Pen}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Highlighter" ToolTip="Highlighter  (H)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Highlighter}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Arrow" ToolTip="Arrow  (A)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Arrow}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Shape" ToolTip="Rectangle, ellipse or line  (R)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Shape}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Text" ToolTip="Text  (T)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Text}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Step" ToolTip="Numbered step  (N)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Step}"/>
+                        </RadioButton>
+                        <Rectangle Style="{StaticResource ToolDivider}"/>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Blur" ToolTip="Blur or pixelate  (B)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Blur}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Redact" ToolTip="Redact  (D)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Redact}"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource ToolButton}" Tag="Eraser" ToolTip="Eraser  (E)" Click="OnToolButtonClick">
+                            <controls:IconGlyph Data="{StaticResource Icon.Eraser}"/>
+                        </RadioButton>
+                    </StackPanel>
+                </Border>
+
+                <ScrollViewer x:Name="Scroller" Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                              Background="{StaticResource Brush.Canvas}" Focusable="False">
+                    <Grid x:Name="ContentHost" Background="Transparent">
+                        <Grid x:Name="ZoomHost" Margin="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Grid.LayoutTransform>
+                                <ScaleTransform x:Name="ZoomTransform" ScaleX="1" ScaleY="1"/>
+                            </Grid.LayoutTransform>
+                            <StackPanel x:Name="TileHost" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <editor:AnnotationSurface x:Name="Surface"/>
+                            <Canvas x:Name="EditLayer"/>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
+
+                <Border x:Name="CropBar" Grid.Column="1" Style="{StaticResource FloatingBar}" VerticalAlignment="Bottom"
+                        HorizontalAlignment="Center" Margin="0,0,0,18" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="CropSize" VerticalAlignment="Center" Margin="10,0,14,0" Foreground="{StaticResource Brush.TextSecondary}"/>
+                        <Button Style="{StaticResource SecondaryButton}" Content="Cancel" Click="OnCropCancel" Margin="0,0,6,0"/>
+                        <Button Style="{StaticResource AccentButton}" Content="Apply crop" Click="OnCropApply"/>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="Toast" Grid.Column="1" Style="{StaticResource ToastStyle}" VerticalAlignment="Top"
+                        HorizontalAlignment="Center" Margin="0,16,0,0" Opacity="0" IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:IconGlyph x:Name="ToastIcon" Data="{StaticResource Icon.Check}" IconSize="16" StrokeWidth="2.4"
+                                            Foreground="{StaticResource Brush.Success}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ToastText" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Status bar -->
+            <Grid Grid.Row="2" Background="{StaticResource Brush.Surface}">
+                <Border BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,0,0"/>
+                <TextBlock x:Name="ImageInfo" Margin="12,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Brush.TextSecondary}"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
+                    <Button Style="{StaticResource SmallIconButton}" Click="OnZoomOut" ToolTip="Zoom out (Ctrl+−)">
+                        <controls:IconGlyph Data="{StaticResource Icon.ZoomOut}" IconSize="15"/>
+                    </Button>
+                    <TextBlock x:Name="ZoomText" Width="46" TextAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Style="{StaticResource SmallIconButton}" Click="OnZoomIn" ToolTip="Zoom in (Ctrl++)">
+                        <controls:IconGlyph Data="{StaticResource Icon.ZoomIn}" IconSize="15"/>
+                    </Button>
+                    <Rectangle Style="{StaticResource TitleDivider}" Height="14"/>
+                    <Button Style="{StaticResource SmallIconButton}" Click="OnFitWidth" ToolTip="Fit width (Ctrl+1)">
+                        <controls:IconGlyph Data="{StaticResource Icon.FitWidth}" IconSize="15"/>
+                    </Button>
+                    <Button Style="{StaticResource SmallIconButton}" Click="OnFitPage" ToolTip="Fit to window (Ctrl+0)">
+                        <controls:IconGlyph Data="{StaticResource Icon.FitPage}" IconSize="15"/>
+                    </Button>
+                    <Button Style="{StaticResource SmallIconButton}" Click="OnActualSize" ToolTip="Actual size (100%)">
+                        <controls:IconGlyph Data="{StaticResource Icon.ActualSize}" IconSize="15"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Export sheet -->
+            <Grid x:Name="ExportOverlay" Grid.RowSpan="3" Background="#B30A0B0E" Visibility="Collapsed">
+                <!-- Scrolls when the sheet is taller than a small editor window, so Save is always reachable. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <editor:ExportPanel x:Name="ExportSheet" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Tool options flyout (opens beside the active tool icon) -->
+            <Popup x:Name="Flyout" Placement="Right" HorizontalOffset="10" VerticalOffset="-6" StaysOpen="True"
+                   AllowsTransparency="True" PopupAnimation="Fade">
+                <Border x:Name="FlyoutHost" Style="{StaticResource FlyoutBorder}" Margin="0,0,16,16" MinWidth="220"/>
+            </Popup>
+        </Grid>
+    </Border>
+</Window>
