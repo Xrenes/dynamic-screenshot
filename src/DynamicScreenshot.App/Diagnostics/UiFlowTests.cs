@@ -138,6 +138,40 @@ internal static class UiFlowTests
         }
     }
 
+    /// <summary>A web page in Edge, scroll-captured through the real overlay (the everyday use case).</summary>
+    public static Task<(bool Passed, string Details)> OverlayEdgeCaptureAsync(string folder) =>
+        BrowserFixture.RunThroughOverlayAsync(folder, async area =>
+        {
+            var coordinator = new CaptureCoordinator();
+            CaptureResult? result = null;
+            coordinator.Completed += (_, r) => result = r;
+            try
+            {
+                coordinator.Start(new AppSettings());
+                await Task.Delay(700);
+                await InputDriver.DragAsync(new Point(area.X, area.Y), new Point(area.Right, area.Bottom));
+                var overlay = Overlays().First(o => o.Monitor.Bounds.Contains(area.X + 5, area.Y + 5));
+                await InputDriver.KeysAsync(InputDriver.Space);
+                bool ended = await WaitUntil(() => overlay.LiveStatus.Text.Contains("Reached the end", StringComparison.Ordinal), TimeSpan.FromSeconds(90));
+                string status = overlay.LiveStatus.Text;
+                await InputDriver.KeysAsync(InputDriver.Enter);
+                await WaitUntil(() => result is not null, TimeSpan.FromSeconds(10));
+                if (result is null)
+                {
+                    return (false, $"No screenshot was produced (status: '{status}').");
+                }
+
+                Save(result.Image, folder, "ui-edge-overlay.png");
+                double scale = Monitors.FromPoint(Monitors.GetAll(), area.X, area.Y).Scale;
+                var (rowsOk, details) = ScrollFixtureWindow.VerifyVertical(result.Image, scale, checkHeader: false);
+                return (rowsOk && ended, $"{details} {result.Image.Width}×{result.Image.Height} px; final status: '{status}'.");
+            }
+            finally
+            {
+                coordinator.Cancel();
+            }
+        });
+
     public static async Task<(bool Passed, string Details)> EditorAsync(string folder)
     {
         var check = new Checklist();

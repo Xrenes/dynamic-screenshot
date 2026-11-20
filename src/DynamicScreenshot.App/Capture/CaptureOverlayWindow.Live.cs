@@ -75,7 +75,12 @@ public partial class CaptureOverlayWindow
         _engine = new ScrollCaptureEngine(area, _liveAxis, target, root);
         _engine.Updated += snapshot => Dispatcher.InvokeAsync(() => OnEngineUpdated(snapshot));
         _engine.Start();
-        Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}).");
+        // Chromium ignores wheel messages unless the window under the scroll point is its own, so make sure
+        // the live hole really exposes the app there.
+        var probe = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = area.X + (area.Width / 2), Y = area.Y + (area.Height / 2) });
+        NativeMethods.GetWindowThreadProcessId(probe, out uint probeProcess);
+        string under = probeProcess == (uint)Environment.ProcessId ? "THIS APP (hole missing)" : WindowLocator.GetClassName(probe);
+        Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}), window under scroll point: {under}.");
         if (autoStart)
         {
             SetAuto(true);

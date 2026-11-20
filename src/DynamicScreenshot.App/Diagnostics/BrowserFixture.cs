@@ -39,6 +39,54 @@ internal static class BrowserFixture
         </script></body></html>
         """;
 
+    /// <summary>The same page, captured the way a user does it: through the real capture overlay.</summary>
+    public static async Task<(bool Passed, string Details)> RunThroughOverlayAsync(string folder, Func<PixelRect, Task<(bool Passed, string Details)>> captureThroughOverlay)
+    {
+        string? edge = FindEdge();
+        if (edge is null)
+        {
+            return (false, "Microsoft Edge is not installed.");
+        }
+
+        string page = Path.Combine(folder, "fixture.html");
+        string profile = Path.Combine(folder, "edge-profile-overlay");
+        await File.WriteAllTextAsync(page, Page);
+        using var process = StartEdge(edge, profile, page);
+        try
+        {
+            var window = await WaitForWindowAsync(WindowTitle, TimeSpan.FromSeconds(30));
+            if (window == IntPtr.Zero)
+            {
+                return (false, "The Edge window did not appear within 30 seconds.");
+            }
+
+            NativeMethods.SetForegroundWindow(window);
+            await Task.Delay(2500);
+            var bounds = WindowLocator.GetVisibleBounds(window);
+            return await captureThroughOverlay(PixelRect.FromEdges(bounds.X + 8, bounds.Y + 130, bounds.Right - 8, bounds.Bottom - 8));
+        }
+        finally
+        {
+            Close(process, profile);
+        }
+    }
+
+    private static Process StartEdge(string edge, string profile, string page)
+    {
+        var start = new ProcessStartInfo(edge) { UseShellExecute = false };
+        foreach (var argument in new[]
+                 {
+                     $"--user-data-dir={profile}", "--inprivate", "--no-first-run", "--no-default-browser-check",
+                     "--disable-extensions", "--disable-sync", "--new-window", "--window-position=40,40",
+                     "--window-size=1000,820", new Uri(page).AbsoluteUri,
+                 })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(start) ?? throw new InvalidOperationException("Edge did not start.");
+    }
+
     public static async Task<(bool Passed, string Details)> RunAsync(string folder)
     {
         string? edge = FindEdge();

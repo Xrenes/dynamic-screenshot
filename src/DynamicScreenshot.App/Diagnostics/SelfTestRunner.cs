@@ -55,6 +55,10 @@ internal static class SelfTestRunner
             results.Add(await RunCaseAsync("UI: global hotkey Alt + S", UiFlowTests.HotkeyAsync));
             results.Add(await RunCaseAsync("UI: capture overlay — select and capture", () => UiFlowTests.OverlaySelectionAsync(folder)));
             results.Add(await RunCaseAsync("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder)));
+            if (arguments.IncludeBrowser)
+            {
+                results.Add(await RunCaseAsync("UI: capture overlay — scroll capture of an Edge web page", () => UiFlowTests.OverlayEdgeCaptureAsync(folder)));
+            }
             results.Add(await RunCaseAsync("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder)));
             results.Add(await RunCaseAsync("UI: settings window", () => UiFlowTests.SettingsAsync(folder)));
         }

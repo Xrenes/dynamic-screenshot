@@ -153,6 +153,9 @@ internal static class NativeMethods
     public static extern IntPtr ChildWindowFromPointEx(IntPtr hWndParent, POINT point, uint flags);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ScreenToClient(IntPtr hWnd, ref POINT point);
 
