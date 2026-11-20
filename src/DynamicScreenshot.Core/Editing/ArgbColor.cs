@@ -12,6 +12,21 @@ public readonly record struct ArgbColor(byte A, byte R, byte G, byte B)
 
     public static ArgbColor FromRgb(byte r, byte g, byte b) => new(255, r, g, b);
 
+    /// <summary>Parses <c>#RRGGBB</c> or <c>#AARRGGBB</c> (the <c>#</c> is optional), as written by <see cref="ToString"/>.</summary>
+    public static bool TryParse(string? text, out ArgbColor color)
+    {
+        color = default;
+        string hex = (text ?? string.Empty).Trim().TrimStart('#');
+        if (hex.Length is not (6 or 8)
+            || !uint.TryParse(hex, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out uint value))
+        {
+            return false;
+        }
+
+        color = FromArgb(hex.Length == 6 ? 0xFF000000 | value : value);
+        return true;
+    }
+
     public uint ToArgb() => ((uint)A << 24) | ((uint)R << 16) | ((uint)G << 8) | B;
 
     /// <summary>The packed pixel value as stored in a <see cref="Imaging.PixelBuffer"/>.</summary>

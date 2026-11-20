@@ -202,8 +202,9 @@ internal static class UiFlowTests
         }
 
         check.Expect(editor.Options.PenColor == Palette.Blue, "picking the blue swatch changes the pen color");
+        check.Expect(editor.Flyout.IsOpen, "the pen options stay open after picking a color");
         Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-flyout.png");
-        await InputDriver.DragAsync(At(40, 40), At(220, 110));
+        await InputDriver.DragAsync(At(300, 25), At(420, 45)); // clear of the open flyout, which sits beside the tool strip
         check.Expect(Last<StrokeAnnotation>()?.Color == Palette.Blue, "pen draws a blue stroke");
         check.Expect(!editor.Flyout.IsOpen, "drawing on the canvas closes the flyout");
         await UseTool("Pen", keepOptionsOpen: true);
@@ -241,6 +242,76 @@ internal static class UiFlowTests
         check.Expect(Last<ObscureAnnotation>()?.Mode == ObscureMode.Redact, "redaction is added");
         check.Expect(editor.Document.Annotations.Count == 9, $"9 annotations drawn (got {editor.Document.Annotations.Count})");
         Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-annotated.png");
+
+        // Decorated tools: a sticker, a spotlight, and text with a chosen font and style
+        await UseTool("Stamp", keepOptionsOpen: true);
+        var star = Descendants<RadioButton>(editor.FlyoutHost).FirstOrDefault(b => b.Tag as string == nameof(StampSymbol.Star));
+        if (star is not null)
+        {
+            await InputDriver.ClickAsync(Center(star));
+            await Task.Delay(300); // the flyout is rebuilt to show the sticker's color
+        }
+
+        check.Expect(editor.Options.StampSymbol == StampSymbol.Star && editor.Options.StampColor == Palette.Yellow, "picking the star sticker also picks its color");
+        check.Expect(editor.Flyout.IsOpen, "the options flyout stays open while choosing");
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-stickers.png");
+        if (editor.Flyout.IsOpen)
+        {
+            await InputDriver.KeysAsync(InputDriver.Escape);
+        }
+
+        await InputDriver.ClickAsync(At(250, 200));
+        check.Expect(Last<StampAnnotation>()?.Symbol == StampSymbol.Star, "clicking places the star sticker");
+
+        await UseTool("Spotlight");
+        await InputDriver.DragAsync(At(30, 20), At(200, 120));
+        var spotlight = Last<SpotlightAnnotation>();
+        check.Expect(spotlight is { Bounds.Width: > 150 }, "dragging adds a spotlight");
+        var lit = DocumentFlattener.Flatten(editor.Document, editor.Surface.Effects);
+        var original = editor.Document.Image;
+        check.Expect(
+            Brightness(lit.GetPixel(590, 230)) < Brightness(original.GetPixel(590, 230)) - 40 && lit.GetPixel(180, 40) == original.GetPixel(180, 40),
+            "the spotlight dims everything else and keeps its own area unchanged");
+
+        await UseTool("Text", keepOptionsOpen: true);
+        var fonts = Descendants<ComboBox>(editor.FlyoutHost).FirstOrDefault();
+        var georgia = fonts?.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == "Georgia");
+        if (fonts is not null && georgia is not null)
+        {
+            fonts.SelectedItem = georgia;
+        }
+
+        var outline = Descendants<RadioButton>(editor.FlyoutHost).FirstOrDefault(b => b.Content as string == "Outline");
+        if (outline is not null)
+        {
+            await InputDriver.ClickAsync(Center(outline));
+        }
+
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-text-options.png");
+        if (editor.Flyout.IsOpen)
+        {
+            await InputDriver.KeysAsync(InputDriver.Escape);
+        }
+
+        await InputDriver.ClickAsync(At(200, 250));
+        await InputDriver.TypeAsync("fancy"); // the input driver types unshifted letters
+        await InputDriver.KeysAsync(InputDriver.Enter);
+        var fancy = Last<TextAnnotation>();
+        check.Expect(fancy is { Text: "fancy", FontFamily: "Georgia", Style: TextStyle.Outline }, $"text uses the chosen font and style (got '{fancy?.Text}', {fancy?.FontFamily}, {fancy?.Style})");
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-decorated.png");
+
+        // The Settings button, and toolbar changes from Settings reaching the open editor
+        await InputDriver.ClickAsync(Center(editor.SettingsButton));
+        check.Expect(host.SettingsRequests == 1, "the editor's Settings button opens Settings");
+        host.Apply(host.Settings with { HiddenTools = EditorToolSet.Of(EditorTool.Highlighter, EditorTool.Spotlight) });
+        await Task.Delay(200);
+        var shown = ToolTags(editor);
+        check.Expect(!shown.Contains("Highlighter") && !shown.Contains("Spotlight") && shown.Contains("Stamp"), $"hidden tools leave the open editor's toolbar (shows {string.Join(", ", shown)})");
+        await InputDriver.KeysAsync((byte)'H');
+        check.Expect(editor.ToolStrip.Children.OfType<RadioButton>().First(b => b.Tag as string == "Text").IsChecked == true, "a hidden tool's shortcut does nothing");
+        host.Apply(host.Settings with { HiddenTools = EditorToolSet.Empty });
+        await Task.Delay(200);
+        check.Expect(ToolTags(editor).Contains("Highlighter"), "showing tools again puts them back");
 
         // Select, move, delete
         await UseTool("Select");
@@ -306,7 +377,7 @@ internal static class UiFlowTests
         editor.Close();
         await Task.Delay(400);
         check.Expect(!editor.IsVisible, "editor closes without a prompt once saved");
-        return check.Result("pen (with color option), highlighter, arrow, shape, text, steps, blur, redact, select/move/delete, eraser, undo/redo, zoom, copy, crop and PDF quick-save.");
+        return check.Result("pen (with color option), highlighter, arrow, shape, text, steps, blur, redact, stickers, spotlight, text font and style, Settings button, live toolbar changes, select/move/delete, eraser, undo/redo, zoom, copy, crop and PDF quick-save.");
     }
 
     public static async Task<(bool Passed, string Details)> SettingsAsync(string folder)
@@ -317,25 +388,144 @@ internal static class UiFlowTests
         window.Show();
         window.Activate();
         await Task.Delay(800);
-        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(window).Handle)), folder, "ui-settings.png");
+        check.Expect(!HasTaskbarButton(window), "Settings has no taskbar button");
+        SaveWindow(window, folder, "ui-settings-general.png");
 
+        // General
+        await InputDriver.ClickAsync(Center(window.StartWithWindows));
+        await InputDriver.ClickAsync(Center(window.TrayStartsCapture));
+
+        // Capture
+        await InputDriver.ClickAsync(Center(window.NavCapture));
+        check.Expect(window.PageCapture.IsVisible && !window.PageGeneral.IsVisible, "the page list switches pages");
         await InputDriver.ClickAsync(Center(window.HotkeyButton));
         check.Expect(host.Suspensions == 1, "recording a shortcut pauses the global hotkey");
         await InputDriver.KeysAsync(InputDriver.Control, InputDriver.Shift, InputDriver.F9);
         check.Expect(window.HotkeyButton.Content as string == "Ctrl + Shift + F9", $"recorder captures Ctrl + Shift + F9 (shows '{window.HotkeyButton.Content}')");
-        await InputDriver.ClickAsync(Center(window.StartWithWindows));
-        await InputDriver.ClickAsync(Center(window.FormatJpeg));
         window.BlurSlider.Value = 12;
-        await InputDriver.ClickAsync(Center(Descendants<Button>(window).First(b => b.Content as string == "Save")));
+        SaveWindow(window, folder, "ui-settings-capture.png");
+
+        // Saving
+        await InputDriver.ClickAsync(Center(window.NavSaving));
+        await InputDriver.ClickAsync(Center(window.FormatJpeg));
+        SaveWindow(window, folder, "ui-settings-saving.png");
+
+        // Editor & tools
+        await InputDriver.ClickAsync(Center(window.NavTools));
+        if (window.ToolToggle(EditorTool.Crop) is { } cropToggle)
+        {
+            await InputDriver.ClickAsync(Center(cropToggle));
+        }
+
+        var fonts = Descendants<ComboBox>(window.FontHost).FirstOrDefault();
+        var georgia = fonts?.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == "Georgia");
+        if (fonts is not null && georgia is not null)
+        {
+            fonts.SelectedItem = georgia;
+        }
+
+        window.StyleShadow.BringIntoView(); // the default-style card is below the fold
+        await Task.Delay(300);
+        await InputDriver.ClickAsync(Center(window.StyleShadow));
+        var preview = window.TextPreview.Annotation as TextAnnotation;
+        check.Expect(preview is { FontFamily: "Georgia", Style: TextStyle.Shadow }, $"the preview follows the chosen font and style (shows {preview?.FontFamily}, {preview?.Style})");
+        SaveWindow(window, folder, "ui-settings-tools.png");
+        await InputDriver.ClickAsync(Center(window.SaveButton));
 
         var applied = host.Applied;
         check.Expect(applied?.Hotkey == new HotkeyGesture(HotkeyModifiers.Control | HotkeyModifiers.Shift, InputDriver.F9), "the new shortcut is saved");
         check.Expect(applied?.LaunchAtStartup == true, "Start with Windows toggles on");
+        check.Expect(applied?.TrayClick == TrayClickAction.Capture, "the tray icon click action is saved");
         check.Expect(applied?.DefaultFormat == ExportFormat.Jpeg, "default format changes to JPEG");
         check.Expect(applied?.BlurStrength == 12, "blur strength is saved");
+        check.Expect(applied?.HiddenTools == EditorToolSet.Of(EditorTool.Crop), $"switching Crop off hides it (saved: {applied?.HiddenTools})");
+        check.Expect(applied is { TextFont: "Georgia", TextStyle: TextStyle.Shadow }, "the default font and text style are saved");
         check.Expect(!window.IsVisible, "Save closes the window");
-        return check.Result("shortcut recorder, toggles, format choice, sliders and Save.");
+
+        // Restore defaults
+        var customized = new TestSettingsHost(new AppSettings
+        {
+            HiddenTools = EditorToolSet.Of(EditorTool.Pen, EditorTool.Blur),
+            TextStyle = TextStyle.Label,
+            TrayClick = TrayClickAction.Capture,
+            BlurStrength = 20,
+            SaveFolder = folder,
+        });
+        var again = new SettingsWindow(customized) { Topmost = true };
+        again.Show();
+        again.Activate();
+        await Task.Delay(600);
+        await InputDriver.ClickAsync(Center(Descendants<Button>(again).First(b => b.Content as string == "Restore defaults")));
+        await InputDriver.ClickAsync(Center(again.SaveButton));
+        var defaults = new AppSettings();
+        check.Expect(
+            customized.Applied is { } restored && restored.HiddenTools.IsEmpty && restored.TextStyle == defaults.TextStyle
+                && restored.TrayClick == defaults.TrayClick && restored.BlurStrength == defaults.BlurStrength && restored.SaveFolder.Length == 0,
+            "Restore defaults puts every option back");
+        return check.Result("pages, tray click action, shortcut recorder, toggles, format, tool visibility, font and text style with live preview, Save and Restore defaults.");
     }
+
+    /// <summary>The real app host: tray click, no taskbar buttons, minimize to the tray, the editor's Settings button.</summary>
+    public static async Task<(bool Passed, string Details)> TrayAsync(string folder)
+    {
+        var check = new Checklist();
+        var store = new SettingsStore(Path.Combine(folder, "tray-test-settings"));
+        store.Save(new AppSettings { ShowWelcome = false, ShowNotifications = false, SaveFolder = folder });
+        using var host = new AppHost(store); // adds a second tray icon until disposed; the hotkey is not registered
+
+        host.OnTrayClicked();
+        await Task.Delay(700);
+        var settings = host.SettingsWindow;
+        check.Expect(settings is { IsVisible: true }, "with no editor open, clicking the tray icon opens Settings");
+        check.Expect(settings is not null && !HasTaskbarButton(settings), "Settings has no taskbar button");
+        settings?.Close();
+        await Task.Delay(300);
+
+        var editor = host.OpenEditor(SampleImage(500, 320), new PixelRect(120, 120, 500, 320));
+        await Task.Delay(1000);
+        check.Expect(!HasTaskbarButton(editor), "the editor has no taskbar button");
+        await InputDriver.ClickAsync(Center(editor.MinimizeButton));
+        await Task.Delay(500);
+        check.Expect(!editor.IsVisible && host.Editors.Contains(editor), "minimize hides the editor in the notification area and keeps it open");
+
+        host.OnTrayClicked();
+        await Task.Delay(700);
+        check.Expect(editor.IsVisible, "clicking the tray icon brings the editor back");
+        check.Expect(host.SettingsWindow is null, "while an editor is open, the click shows the editor instead of Settings");
+
+        await InputDriver.ClickAsync(Center(editor.SettingsButton));
+        await Task.Delay(700);
+        check.Expect(host.SettingsWindow is { IsVisible: true }, "the editor's Settings button opens Settings");
+        if (host.SettingsWindow is { } fromEditor)
+        {
+            SaveWindow(fromEditor, folder, "ui-tray-settings-from-editor.png");
+        }
+
+        host.SettingsWindow?.Close();
+        editor.DiscardAndClose();
+        await Task.Delay(400);
+        check.Expect(host.Editors.Count == 0, "a closed editor leaves the tray menu");
+        return check.Result("tray click opens Settings, no taskbar buttons, minimize to tray, tray click restores the editor, editor's Settings button.");
+    }
+
+    /// <summary>Whether Windows gives the window a taskbar button (unowned, not a tool window, or an app window).</summary>
+    private static bool HasTaskbarButton(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
+        bool owned = NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero;
+        bool toolWindow = (style & NativeMethods.WS_EX_TOOLWINDOW) != 0;
+        bool appWindow = (style & NativeMethods.WS_EX_APPWINDOW) != 0;
+        return appWindow || (!owned && !toolWindow);
+    }
+
+    private static List<string> ToolTags(EditorWindow editor) =>
+        editor.ToolStrip.Children.OfType<RadioButton>().Select(b => b.Tag as string ?? string.Empty).ToList();
+
+    private static int Brightness(int argb) => ((argb >> 16) & 0xFF) + ((argb >> 8) & 0xFF) + (argb & 0xFF);
+
+    private static void SaveWindow(Window window, string folder, string name) =>
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(window).Handle)), folder, name);
 
     private static IEnumerable<CaptureOverlayWindow> Overlays() => Application.Current.Windows.OfType<CaptureOverlayWindow>();
 

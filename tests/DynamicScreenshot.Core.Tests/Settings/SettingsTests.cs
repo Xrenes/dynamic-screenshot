@@ -1,3 +1,4 @@
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Settings;
 
@@ -68,10 +69,98 @@ public sealed class SettingsSerializerTests
             ShowNotifications = false,
             CopyToClipboardOnCapture = true,
             ShowWelcome = false,
+            TrayClick = TrayClickAction.Capture,
+            ShowEditorInTaskbar = true,
+            HiddenTools = EditorToolSet.Of(EditorTool.Crop, EditorTool.Spotlight),
+            AnnotationColor = ArgbColor.FromRgb(10, 132, 255),
+            TextFont = "Georgia",
+            TextSize = 36,
+            TextStyle = TextStyle.Outline,
         };
 
         Assert.True(SettingsSerializer.TryDeserialize(SettingsSerializer.Serialize(settings), out var loaded));
         Assert.Equal(settings, loaded);
+    }
+
+    [Fact]
+    public void Serialize_WritesHiddenToolsByName()
+    {
+        var settings = new AppSettings { HiddenTools = EditorToolSet.Of(EditorTool.Eraser, EditorTool.Crop) };
+
+        string json = SettingsSerializer.Serialize(settings);
+
+        Assert.Contains("\"Crop\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"Eraser\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryDeserialize_UsesDefaults_ForSettingsMissingFromOlderFiles()
+    {
+        const string json = """{ "hotkey": "Alt+S", "blurStrength": 4 }""";
+
+        Assert.True(SettingsSerializer.TryDeserialize(json, out var settings));
+        Assert.Equal(4, settings.BlurStrength);
+        Assert.Equal(TrayClickAction.OpenSettings, settings.TrayClick);
+        Assert.False(settings.ShowEditorInTaskbar);
+        Assert.True(settings.HiddenTools.IsEmpty);
+        Assert.Equal(AppSettings.DefaultAnnotationColor, settings.AnnotationColor);
+        Assert.Equal(TextAnnotation.DefaultFont, settings.TextFont);
+        Assert.Equal(TextStyle.Plain, settings.TextStyle);
+    }
+
+    [Fact]
+    public void TryDeserialize_IgnoresUnknownTools_AndNeverHidesSelect()
+    {
+        const string json = """{ "hiddenTools": ["Select", "Blur", "Banana", null, "eraser"] }""";
+
+        Assert.True(SettingsSerializer.TryDeserialize(json, out var settings));
+        Assert.Equal(EditorToolSet.Of(EditorTool.Blur, EditorTool.Eraser), settings.HiddenTools);
+    }
+
+    [Fact]
+    public void TryDeserialize_RepairsInvalidEditorDefaults()
+    {
+        const string json = """
+            {
+              "annotationColor": "not a color",
+              "textFont": "   ",
+              "textSize": 500,
+              "textStyle": "Sparkly",
+              "trayClick": "Explode"
+            }
+            """;
+
+        Assert.True(SettingsSerializer.TryDeserialize(json, out var settings));
+        Assert.Equal(AppSettings.DefaultAnnotationColor, settings.AnnotationColor);
+        Assert.Equal(TextAnnotation.DefaultFont, settings.TextFont);
+        Assert.Equal(AppSettings.MaxTextSize, settings.TextSize);
+        Assert.Equal(TextStyle.Plain, settings.TextStyle);
+        Assert.Equal(TrayClickAction.OpenSettings, settings.TrayClick);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Shots"" /select,""C:\Windows\notepad.exe")]
+    [InlineData(@"C:\Shots|more")]
+    [InlineData("C:\\Sh\u0001ots")]
+    [InlineData(@"C:\Shots\*")]
+    public void Normalize_FallsBackToTheDefaultFolder_ForPathsWindowsNeverAllows(string folder)
+    {
+        Assert.Equal(string.Empty, new AppSettings { SaveFolder = folder }.Normalize().SaveFolder);
+    }
+
+    [Fact]
+    public void Normalize_KeepsOrdinaryFolders_IncludingSpacesAndUnicode()
+    {
+        Assert.Equal(@"D:\New folder\Screens — 2026", new AppSettings { SaveFolder = @"  D:\New folder\Screens — 2026 " }.Normalize().SaveFolder);
+    }
+
+    [Fact]
+    public void Normalize_MakesTheAnnotationColorOpaque_AndRejectsControlCharactersInFontNames()
+    {
+        var settings = new AppSettings { AnnotationColor = new ArgbColor(10, 1, 2, 3), TextFont = "Ari\u0000al" }.Normalize();
+
+        Assert.Equal(new ArgbColor(255, 1, 2, 3), settings.AnnotationColor);
+        Assert.Equal(TextAnnotation.DefaultFont, settings.TextFont);
     }
 
     [Theory]

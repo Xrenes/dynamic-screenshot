@@ -10,8 +10,13 @@ everything into one long (or wide) image. Annotate it in a minimal editor and sa
 
 ## Features
 
+**Lives in the notification area**
+- No taskbar buttons: the app sits next to the clock (or under the **^** arrow). The editor minimizes there too.
+- Click the icon to open **Settings**, or to bring back an open editor. Right-click for every option (capture,
+  settings, screenshots folder, open editors, exit). Launching the app again also opens Settings.
+
 **Capture**
-- Global shortcut **Alt + S** (configurable) from the tray. Launching the app again also starts a capture.
+- Global shortcut **Alt + S** (configurable).
 - The desktop is softly blurred and dimmed; the area you select stays sharp. Blur and dim strength are adjustable.
 - Click a window or its content area to select it (scroll the mouse wheel to switch between the content area and the
   whole window), or drag any rectangle. Move or resize the selection, and nudge it with the arrow keys.
@@ -27,8 +32,13 @@ everything into one long (or wide) image. Annotate it in a minimal editor and sa
 
 **Editor**
 - Thin icon-only tool strip. Names show on hover, and options open in a small flyout beside the active tool.
-- Select / move / resize, crop, pen, highlighter, arrow, rectangle / ellipse / line, text, numbered steps,
-  blur or pixelate, redact, and eraser.
+  A Settings button sits in the top bar.
+- Select / move / resize, crop, pen, highlighter, arrow (one or two heads, solid or dashed), rectangle / ellipse /
+  line (solid or dashed), text, numbered steps, **stickers**, **spotlight**, blur or pixelate, redact, and eraser.
+- Text in any of 20+ installed fonts, bold or italic, in four styles: plain, label, outline and shadow.
+- Stickers: check, cross, important, question, star, heart, thumbs up and down, idea, flag, pin and smile, each on
+  a colored badge (any color, any size).
+- Spotlight keeps the areas you drag bright (rectangle or ellipse) and dims everything else.
 - Undo and redo, zoom (Ctrl + wheel, fit width, fit window, 100%), middle-button pan, and copy to the clipboard.
 - Redaction and blur replace the original pixels in exported files.
 
@@ -37,8 +47,16 @@ everything into one long (or wide) image. Annotate it in a minimal editor and sa
   **printable pages** (A4, Letter or Legal; auto, portrait or landscape).
 - Output size of 100%, 75%, 50% or 25%. Use **Save as…** or **Quick save** to your screenshots folder.
 
-**Settings**: shortcut recorder, blur/dim strength, screenshots folder, default format and PDF layout,
-JPEG quality, start with Windows, notifications. Everything stays on your PC.
+**Settings** (four pages; Restore defaults puts everything back)
+- **General**: what clicking the tray icon does (open Settings or start a capture), editor on the taskbar or not,
+  start with Windows, notifications.
+- **Capture**: shortcut recorder, background blur and dimming, copy every capture.
+- **Saving**: the screenshots folder (browse, open, or back to the default), default format, JPEG quality, PDF layout
+  and paper size.
+- **Editor & tools**: switch each tool on or off in the toolbar, and choose the default color, text font, size and
+  style, with a live preview.
+
+Everything stays on your PC.
 
 ## Keyboard shortcuts
 
@@ -47,7 +65,7 @@ JPEG quality, start with Windows, notifications. Everything stays on your PC.
 | Anywhere | **Alt + S** start a capture |
 | Selecting | **Enter** capture · **Ctrl + C** copy · **Space** scroll capture · arrows nudge · **Esc** cancel |
 | Scroll capture | **Space** auto on/off · **P** pause · arrows one step · **Enter** done · **Esc** twice discard |
-| Editor tools | **V** select · **C** crop · **P** pen · **H** highlighter · **A** arrow · **R** shape · **T** text · **N** step · **B** blur · **D** redact · **E** eraser |
+| Editor tools | **V** select · **C** crop · **P** pen · **H** highlighter · **A** arrow · **R** shape · **T** text · **N** step · **S** stickers · **F** spotlight · **B** blur · **D** redact · **E** eraser |
 | Editor | **Ctrl + Z / Y** undo / redo · **Ctrl + C** copy · **Ctrl + S** export · **Ctrl + 0 / 1** fit window / width · **Delete** remove selection |
 
 ## Build and run
@@ -59,12 +77,13 @@ dotnet build -c Release
 .\src\DynamicScreenshot.App\bin\Release\net10.0-windows\DynamicScreenshot.exe
 ```
 
-The app starts in the notification area. Right-click the tray icon for Settings, the screenshots folder, or Exit.
+The app starts in the notification area. Click the tray icon for Settings; right-click it for every option.
+Start it with `--settings` to open Settings straight away, `--capture` to start a capture, or `--tray` to start quietly.
 
 ## Tests
 
 ```powershell
-dotnet test                                   # 104 unit tests: stitching, PDF, editing model, settings
+dotnet test                                   # 130 unit tests: stitching, PDF, editing model, settings
 .\DynamicScreenshot.exe --selftest --browser --ui --report .\selftest
 ```
 
@@ -73,20 +92,23 @@ marker on every row, so each stitched result is checked row by row for missing, 
 `--browser` adds a real Microsoft Edge page (temporary profile). `--ui` drives the actual windows with mouse and
 keyboard input, so don't touch the mouse while it runs.
 
-Latest run on Windows 10 at 1920×1080 (10 of 10 passed):
+Latest run on Windows 10 at 1920×1080 (11 of 11 passed, `--ui`):
 
 | Check | Result |
 |---|---|
 | Scrolling capture, vertical (sticky header + scrollbar) | 150/150 rows, pixel-exact |
 | Scrolling capture, horizontal | 150/150 columns, pixel-exact |
-| Scrolling capture, Microsoft Edge page | 150/150 rows, pixel-exact |
 | Annotation flattening (redact, blur, arrow, text) | pass |
+| Decorations (spotlight, 12 stickers, 4 text styles in 4 fonts, dashed lines) | pass |
 | Export PNG / JPEG / PDF single page / A4 pages / 50% | pass |
 | UI: global hotkey Alt + S | pass |
 | UI: overlay select and capture | pass |
 | UI: overlay scroll capture of another app | pass |
-| UI: every editor tool and option (30 checks) | pass |
-| UI: settings window | pass |
+| UI: every editor tool and option, stickers, spotlight, fonts, live toolbar changes (41 checks) | pass |
+| UI: settings window, all four pages and Restore defaults (14 checks) | pass |
+| UI: tray click, no taskbar buttons, minimize to tray (8 checks) | pass |
+
+The Microsoft Edge page capture (`--browser`) passed in the previous run; the capture code is unchanged.
 
 ## Project layout
 

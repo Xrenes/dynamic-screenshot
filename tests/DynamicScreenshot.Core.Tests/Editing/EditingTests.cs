@@ -71,9 +71,11 @@ public sealed class EditorDocumentTests
         Annotation[] annotations =
         [
             new StrokeAnnotation([new PointD(0, 0), new PointD(1, 1)], Red, 2, StrokeKind.Pen),
-            new TextAnnotation(new PointD(3, 4), "hi", Red, 16, Bold: true, HasBackground: false),
+            new TextAnnotation(new PointD(3, 4), "hi", Red, 16, Bold: true, TextStyle.Plain),
             new StepAnnotation(new PointD(5, 5), 1, Red, 20),
             new ObscureAnnotation(new RectD(1, 1, 2, 2), ObscureMode.Blur, 8, ArgbColor.Black),
+            new StampAnnotation(new PointD(7, 8), StampSymbol.Star, Red, 40),
+            new SpotlightAnnotation(new RectD(2, 3, 50, 40), ShapeKind.Ellipse, 0.5),
         ];
 
         var moved = annotations.Select(a => a.Offset(10, 20)).ToArray();
@@ -82,6 +84,109 @@ public sealed class EditorDocumentTests
         Assert.Equal(new PointD(13, 24), ((TextAnnotation)moved[1]).Origin);
         Assert.Equal(new PointD(15, 25), ((StepAnnotation)moved[2]).Center);
         Assert.Equal(new RectD(11, 21, 2, 2), ((ObscureAnnotation)moved[3]).Bounds);
+        Assert.Equal(new PointD(17, 28), ((StampAnnotation)moved[4]).Center);
+        Assert.Equal(new RectD(12, 23, 50, 40), ((SpotlightAnnotation)moved[5]).Bounds);
+        Assert.All(moved.Zip(annotations), pair => Assert.Equal(pair.Second.Id, pair.First.Id));
+    }
+
+    [Fact]
+    public void Offset_KeepsTextFontAndLineStyles()
+    {
+        var text = new TextAnnotation(new PointD(0, 0), "hi", Red, 20, Bold: false, TextStyle.Outline) { FontFamily = "Georgia", Italic = true };
+        var arrow = new LineAnnotation(new PointD(0, 0), new PointD(5, 5), Red, 3, LineKind.Arrow) { Dashed = true, DoubleHeaded = true };
+
+        var movedText = text.Offset(1, 1);
+        var movedArrow = arrow.Offset(1, 1);
+
+        Assert.Equal("Georgia", movedText.FontFamily);
+        Assert.True(movedText.Italic);
+        Assert.Equal(TextStyle.Outline, movedText.Style);
+        Assert.False(movedText.HasBackground);
+        Assert.True(movedArrow.Dashed);
+        Assert.True(movedArrow.DoubleHeaded);
+        Assert.True((text with { Style = TextStyle.Label }).HasBackground);
+    }
+}
+
+public sealed class EditorToolSetTests
+{
+    [Fact]
+    public void With_AddsAndRemoves_WithoutChangingTheOriginal()
+    {
+        var empty = EditorToolSet.Empty;
+
+        var withCrop = empty.With(EditorTool.Crop, true);
+        var withoutCrop = withCrop.With(EditorTool.Crop, false);
+
+        Assert.True(empty.IsEmpty);
+        Assert.True(withCrop.Contains(EditorTool.Crop));
+        Assert.False(withCrop.Contains(EditorTool.Pen));
+        Assert.Equal(1, withCrop.Count);
+        Assert.Equal(EditorToolSet.Empty, withoutCrop);
+    }
+
+    [Fact]
+    public void Sets_HaveValueEquality_AndListToolsInToolbarOrder()
+    {
+        var first = EditorToolSet.Of(EditorTool.Eraser, EditorTool.Pen, EditorTool.Pen);
+        var second = EditorToolSet.Of(EditorTool.Pen, EditorTool.Eraser);
+
+        Assert.Equal(first, second);
+        Assert.Equal([EditorTool.Pen, EditorTool.Eraser], first.Tools);
+        Assert.Equal("Pen, Eraser", first.ToString());
+    }
+
+    [Fact]
+    public void FromNames_IsCaseInsensitive_AndSkipsUnknownNames()
+    {
+        var set = EditorToolSet.FromNames(["stamp", "SPOTLIGHT", "Lasso", null, "99"]);
+
+        Assert.Equal(EditorToolSet.Of(EditorTool.Stamp, EditorTool.Spotlight), set);
+        Assert.Equal(EditorToolSet.Empty, EditorToolSet.FromNames(null));
+    }
+
+    [Fact]
+    public void UndefinedTools_AreNeverAdded()
+    {
+        var set = EditorToolSet.Empty.With((EditorTool)200, true);
+
+        Assert.True(set.IsEmpty);
+        Assert.False(set.Contains((EditorTool)200));
+    }
+}
+
+public sealed class ArgbColorTests
+{
+    [Theory]
+    [InlineData("#FF453A", 255, 255, 69, 58)]
+    [InlineData("ff453a", 255, 255, 69, 58)]
+    [InlineData("#800A84FF", 128, 10, 132, 255)]
+    [InlineData("  #000000  ", 255, 0, 0, 0)]
+    public void TryParse_ReadsRgbAndArgbHex(string text, byte a, byte r, byte g, byte b)
+    {
+        Assert.True(ArgbColor.TryParse(text, out var color));
+        Assert.Equal(new ArgbColor(a, r, g, b), color);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("#12345")]
+    [InlineData("#GGGGGG")]
+    [InlineData("#+12345")]
+    [InlineData("red")]
+    public void TryParse_RejectsAnythingElse(string? text)
+    {
+        Assert.False(ArgbColor.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void ToString_RoundTripsThroughTryParse()
+    {
+        var color = new ArgbColor(200, 1, 2, 3);
+
+        Assert.True(ArgbColor.TryParse(color.ToString(), out var parsed));
+        Assert.Equal(color, parsed);
     }
 }
 

@@ -116,12 +116,20 @@ internal sealed class AnnotationSurface : FrameworkElement
             AnnotationPainter.Paint(dc, previewObscure, Effects, document.Image, pixelsPerDip);
         }
 
-        foreach (var annotation in visible.Where(a => a is not ObscureAnnotation))
+        // Spotlights dim the screenshot as one layer; annotations stay bright on top of it (same as export).
+        var spotlights = visible.OfType<SpotlightAnnotation>().ToList();
+        if (_preview is SpotlightAnnotation previewSpotlight)
+        {
+            spotlights.Add(previewSpotlight);
+        }
+
+        AnnotationPainter.PaintSpotlights(dc, spotlights, bounds);
+        foreach (var annotation in visible.Where(a => a is not (ObscureAnnotation or SpotlightAnnotation)))
         {
             AnnotationPainter.Paint(dc, annotation, Effects, document.Image, pixelsPerDip);
         }
 
-        if (_preview is not null and not ObscureAnnotation)
+        if (_preview is not null and not (ObscureAnnotation or SpotlightAnnotation))
         {
             AnnotationPainter.Paint(dc, _preview, Effects, document.Image, pixelsPerDip);
         }

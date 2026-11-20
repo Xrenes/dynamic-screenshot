@@ -172,7 +172,13 @@ internal sealed class ArrowTool(IEditorContext context) : IEditorTool
         }
 
         var end = ToolMath.ShiftDown ? ToolMath.SnapAngle(start, point) : point;
-        _current = new LineAnnotation(start, end, context.Options.ArrowColor, context.Options.ArrowThickness, LineKind.Arrow) { Id = _id };
+        var options = context.Options;
+        _current = new LineAnnotation(start, end, options.ArrowColor, options.ArrowThickness, LineKind.Arrow)
+        {
+            Id = _id,
+            Dashed = options.ArrowDashed,
+            DoubleHeaded = options.ArrowDoubleHeaded,
+        };
         context.ShowPreview(_current);
     }
 
@@ -218,13 +224,17 @@ internal sealed class ShapeTool(IEditorContext context) : IEditorTool
         if (options.Shape == ShapeChoice.Line)
         {
             var end = ToolMath.ShiftDown ? ToolMath.SnapAngle(start, point) : point;
-            _current = new LineAnnotation(start, end, options.ShapeColor, options.ShapeThickness, LineKind.Line) { Id = _id };
+            _current = new LineAnnotation(start, end, options.ShapeColor, options.ShapeThickness, LineKind.Line) { Id = _id, Dashed = options.ShapeDashed };
         }
         else
         {
             var corner = ToolMath.ShiftDown ? ToolMath.Square(start, point) : point;
             var kind = options.Shape == ShapeChoice.Ellipse ? ShapeKind.Ellipse : ShapeKind.Rectangle;
-            _current = new ShapeAnnotation(RectD.FromPoints(start, corner), options.ShapeColor, options.ShapeThickness, kind, options.ShapeFilled) { Id = _id };
+            _current = new ShapeAnnotation(RectD.FromPoints(start, corner), options.ShapeColor, options.ShapeThickness, kind, options.ShapeFilled)
+            {
+                Id = _id,
+                Dashed = options.ShapeDashed,
+            };
         }
 
         context.ShowPreview(_current);

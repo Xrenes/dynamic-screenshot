@@ -22,7 +22,11 @@ internal partial class EditorWindow
     {
         CommitTextEditing();
         var options = _options;
-        var template = existing ?? new TextAnnotation(position, string.Empty, options.TextColor, options.FontSize, options.TextBold, options.TextBackground);
+        var template = existing ?? new TextAnnotation(position, string.Empty, options.TextColor, options.FontSize, options.TextBold, options.TextStyle)
+        {
+            FontFamily = options.TextFont,
+            Italic = options.TextItalic,
+        };
         _textTemplate = template;
         _textIsNew = existing is null;
         if (existing is not null)
@@ -36,12 +40,13 @@ internal partial class EditorWindow
         {
             Style = (Style)FindResource("CanvasTextBox"),
             Text = template.Text,
-            FontFamily = AnnotationPainter.TextFont,
+            FontFamily = AnnotationPainter.FontFamilyFor(template.FontFamily),
             FontSize = template.FontSize,
-            FontWeight = template.Bold ? FontWeights.Bold : FontWeights.SemiBold,
+            FontWeight = template.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = template.Italic ? FontStyles.Italic : FontStyles.Normal,
             Foreground = textBrush,
             CaretBrush = textBrush,
-            Background = template.HasBackground ? AnnotationPainter.BrushFor(template.Color) : new SolidColorBrush(Color.FromArgb(48, 0, 0, 0)),
+            Background = template.HasBackground ? AnnotationPainter.BrushFor(template.Color) : new SolidColorBrush(System.Windows.Media.Color.FromArgb(48, 0, 0, 0)),
             Padding = new Thickness(pad),
         };
         Canvas.SetLeft(box, template.Origin.X - pad - TextBoxInset);
@@ -158,6 +163,43 @@ internal partial class EditorWindow
     private RadioButton? ToolButton(EditorTool kind) =>
         ToolStrip.Children.OfType<RadioButton>().FirstOrDefault(b => b.Tag is string tag && tag == kind.ToString());
 
+    /// <summary>Builds the tool strip from the catalog, leaving out the tools hidden in Settings.</summary>
+    private void BuildToolStrip()
+    {
+        ToolStrip.Children.Clear();
+        var hidden = _appliedSettings.HiddenTools;
+        int? group = null;
+        foreach (var info in ToolCatalog.All.Where(info => !hidden.Contains(info.Tool)))
+        {
+            if (group is { } previous && previous != info.Group)
+            {
+                ToolStrip.Children.Add(new System.Windows.Shapes.Rectangle { Style = (Style)FindResource("ToolDivider") });
+            }
+
+            group = info.Group;
+            var button = new RadioButton
+            {
+                Style = (Style)FindResource("ToolButton"),
+                Tag = info.Tool.ToString(),
+                ToolTip = info.ToolTip,
+                IsChecked = info.Tool == _tool.Kind,
+                Content = new Controls.IconGlyph { Data = (Geometry)FindResource(info.IconKey) },
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, info.Name);
+            button.Click += OnToolButtonClick;
+            ToolStrip.Children.Add(button);
+        }
+    }
+
+    /// <summary>Rebuilds the open flyout after a choice that changes other options (e.g. a sticker's color).</summary>
+    private void RefreshFlyout(EditorTool kind) => Dispatcher.InvokeAsync(() =>
+    {
+        if (Flyout.IsOpen && _tool.Kind == kind && _flyouts.Build(kind) is { } content)
+        {
+            FlyoutHost.Child = content;
+        }
+    });
+
     private void OpenFlyout(EditorTool kind, UIElement anchor)
     {
         var content = _flyouts.Build(kind);
@@ -175,10 +217,19 @@ internal partial class EditorWindow
 
     private void CloseFlyout() => Flyout.IsOpen = false;
 
-    /// <summary>Clicking anywhere outside the tool strip closes the flyout but keeps the tool.</summary>
+    /// <summary>
+    /// Clicking anywhere in the window outside the tool strip closes the flyout but keeps the tool. Clicks inside
+    /// popups (the flyout itself, or a font drop-down opened from it) also arrive here and must keep it open.
+    /// </summary>
     private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (Flyout.IsOpen && e.OriginalSource is DependencyObject source && !IsWithin(source, ToolStrip))
+        if (!Flyout.IsOpen || e.OriginalSource is not DependencyObject source)
+        {
+            return;
+        }
+
+        bool inThisWindow = PresentationSource.FromDependencyObject(source)?.RootVisual is Window;
+        if (inThisWindow && !IsWithin(source, ToolStrip))
         {
             CloseFlyout();
         }

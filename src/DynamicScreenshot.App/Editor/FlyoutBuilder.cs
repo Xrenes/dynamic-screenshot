@@ -2,16 +2,20 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using DynamicScreenshot.App.Controls;
 using DynamicScreenshot.Core.Editing;
 
 namespace DynamicScreenshot.App.Editor;
 
 /// <summary>
-/// Builds the compact option panel that opens beside a tool icon (colors, size, style).
-/// Changes apply to the next annotation drawn with that tool.
+/// Builds the compact option panel that opens beside a tool icon (colors, size, style, font, sticker).
+/// Changes apply to the next annotation drawn with that tool. <paramref name="refresh"/> rebuilds the open
+/// panel when one choice changes others (picking a sticker also picks its color).
 /// </summary>
-internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> write)
+internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> write, Action<EditorTool> refresh)
 {
+    private const double StampPreviewSize = 26;
+
     public FrameworkElement? Build(EditorTool tool) => tool switch
     {
         EditorTool.Pen => Panel(
@@ -26,23 +30,39 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         EditorTool.Arrow => Panel(
             "Arrow",
             Colors(Palette.Markup, o => o.ArrowColor, (o, c) => o with { ArrowColor = c }),
-            Slider("Thickness", 1, 16, o => o.ArrowThickness, (o, v) => o with { ArrowThickness = v })),
+            Slider("Thickness", 1, 16, o => o.ArrowThickness, (o, v) => o with { ArrowThickness = v }),
+            Segments([("One head", false), ("Both ends", true)], o => o.ArrowDoubleHeaded, (o, v) => o with { ArrowDoubleHeaded = v }),
+            Toggle("Dashed", o => o.ArrowDashed, (o, v) => o with { ArrowDashed = v })),
         EditorTool.Shape => Panel(
             "Shape",
             Segments([("Rectangle", ShapeChoice.Rectangle), ("Ellipse", ShapeChoice.Ellipse), ("Line", ShapeChoice.Line)], o => o.Shape, (o, v) => o with { Shape = v }),
             Colors(Palette.Markup, o => o.ShapeColor, (o, c) => o with { ShapeColor = c }),
             Slider("Thickness", 1, 16, o => o.ShapeThickness, (o, v) => o with { ShapeThickness = v }),
-            Toggle("Fill", o => o.ShapeFilled, (o, v) => o with { ShapeFilled = v })),
+            Toggle("Fill", o => o.ShapeFilled, (o, v) => o with { ShapeFilled = v }),
+            Toggle("Dashed", o => o.ShapeDashed, (o, v) => o with { ShapeDashed = v })),
         EditorTool.Text => Panel(
             "Text",
             Colors(Palette.Markup, o => o.TextColor, (o, c) => o with { TextColor = c }),
+            Labeled("Font", FontCatalog.CreatePicker(read().TextFont, font => write(read() with { TextFont = font }))),
             Slider("Size", 10, 96, o => o.FontSize, (o, v) => o with { FontSize = v }),
+            Segments([("Plain", TextStyle.Plain), ("Label", TextStyle.Label), ("Outline", TextStyle.Outline), ("Shadow", TextStyle.Shadow)], o => o.TextStyle, (o, v) => o with { TextStyle = v }),
             Toggle("Bold", o => o.TextBold, (o, v) => o with { TextBold = v }),
-            Toggle("Label background", o => o.TextBackground, (o, v) => o with { TextBackground = v })),
+            Toggle("Italic", o => o.TextItalic, (o, v) => o with { TextItalic = v })),
         EditorTool.Step => Panel(
             "Numbered step",
             Colors(Palette.Markup, o => o.StepColor, (o, c) => o with { StepColor = c }),
             Slider("Size", 18, 72, o => o.StepSize, (o, v) => o with { StepSize = v })),
+        EditorTool.Stamp => Panel(
+            "Stickers",
+            Stamps(),
+            Colors(Palette.Stickers, o => o.StampColor, (o, c) => o with { StampColor = c }),
+            Slider("Size", 20, 120, o => o.StampSize, (o, v) => o with { StampSize = v }),
+            Note("Click on the screenshot to place the sticker.")),
+        EditorTool.Spotlight => Panel(
+            "Spotlight",
+            Segments([("Rectangle", ShapeKind.Rectangle), ("Ellipse", ShapeKind.Ellipse)], o => o.SpotlightShape, (o, v) => o with { SpotlightShape = v }),
+            Slider("Dim the rest", 15, 90, o => Math.Round(o.SpotlightDim * 100), (o, v) => o with { SpotlightDim = v / 100 }, "%"),
+            Note("Drag over what matters: it stays bright and everything else is dimmed. Hold Shift for a square or circle.")),
         EditorTool.Blur => Panel(
             "Blur",
             Segments([("Blur", ObscureMode.Blur), ("Pixelate", ObscureMode.Pixelate)], o => o.BlurMode, (o, v) => o with { BlurMode = v }),
@@ -72,6 +92,14 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         return panel;
     }
 
+    private static StackPanel Labeled(string label, UIElement content)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = label, Foreground = Brush("Brush.TextSecondary"), Margin = new Thickness(0, 0, 0, 4) });
+        stack.Children.Add(content);
+        return stack;
+    }
+
     private UIElement Colors(IReadOnlyList<ArgbColor> colors, Func<ToolOptions, ArgbColor> get, Func<ToolOptions, ArgbColor, ToolOptions> set)
     {
         var row = new WrapPanel();
@@ -92,7 +120,33 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         return row;
     }
 
-    private UIElement Slider(string label, double minimum, double maximum, Func<ToolOptions, double> get, Func<ToolOptions, double, ToolOptions> set)
+    /// <summary>The sticker symbols, each shown as it will look; picking one also picks its color.</summary>
+    private UIElement Stamps()
+    {
+        var grid = new WrapPanel();
+        var current = read().StampSymbol;
+        foreach (var info in StampCatalog.All)
+        {
+            var choice = new RadioButton
+            {
+                Style = Style("StampChoice"),
+                Content = new AnnotationPreview { Annotation = new StampAnnotation(new PointD(0, 0), info.Symbol, info.Color, StampPreviewSize) },
+                ToolTip = info.Name,
+                Tag = info.Symbol.ToString(),
+                IsChecked = info.Symbol == current,
+            };
+            choice.Checked += (_, _) =>
+            {
+                write(read() with { StampSymbol = info.Symbol, StampColor = info.Color });
+                refresh(EditorTool.Stamp);
+            };
+            grid.Children.Add(choice);
+        }
+
+        return grid;
+    }
+
+    private UIElement Slider(string label, double minimum, double maximum, Func<ToolOptions, double> get, Func<ToolOptions, double, ToolOptions> set, string unit = "")
     {
         var value = new TextBlock { Foreground = Brush("Brush.TextSecondary"), HorizontalAlignment = HorizontalAlignment.Right };
         var header = new Grid();
@@ -100,10 +154,10 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         header.Children.Add(value);
 
         var slider = new Slider { Minimum = minimum, Maximum = maximum, Value = get(read()), Margin = new Thickness(0, 4, 0, 0) };
-        value.Text = Format(slider.Value);
+        value.Text = Format(slider.Value) + unit;
         slider.ValueChanged += (_, e) =>
         {
-            value.Text = Format(e.NewValue);
+            value.Text = Format(e.NewValue) + unit;
             write(set(read(), Math.Round(e.NewValue)));
         };
 
@@ -132,7 +186,7 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
                 Content = label,
                 Style = Style("Segment"),
                 MinWidth = 0,
-                Padding = new Thickness(10, 4, 10, 4),
+                Padding = new Thickness(8, 4, 8, 4),
                 IsChecked = EqualityComparer<T>.Default.Equals(value, current),
             };
             segment.Checked += (_, _) => write(set(read(), value));

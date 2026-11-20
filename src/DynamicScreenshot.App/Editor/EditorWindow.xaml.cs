@@ -2,16 +2,18 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using DynamicScreenshot.App.Editor.Tools;
+using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Imaging;
+using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App.Editor;
 
 /// <summary>
-/// The post-capture editor: thin icon-only tool strip on the left, flyout options beside the active tool,
-/// zoomable canvas, compact top bar (undo/redo/copy/export). Split into partial files:
-/// Tools (tool switching, flyouts, text editing, crop), View (zoom, tiles, window placement),
-/// Output (copy, export, close prompt, toast).
+/// The post-capture editor: thin icon-only tool strip on the left (built from Settings), flyout options beside
+/// the active tool, zoomable canvas, compact top bar (undo/redo/copy/export/settings). Without a taskbar button
+/// (the default) it minimizes to the notification area. Split into partial files: Tools (tool switching,
+/// flyouts, text editing, crop), View (zoom, tiles, window placement), Output (copy, export, close prompt, toast).
 /// </summary>
 internal partial class EditorWindow : Window, IEditorContext
 {
@@ -21,19 +23,23 @@ internal partial class EditorWindow : Window, IEditorContext
     private readonly Dictionary<EditorTool, IEditorTool> _tools;
     private readonly FlyoutBuilder _flyouts;
     private History<EditorDocument> _history;
-    private ToolOptions _options = new();
+    private AppSettings _appliedSettings;
+    private ToolOptions _options;
     private IEditorTool _tool;
     private Guid? _selectedId;
+    private WindowState _restoreState = WindowState.Normal;
 
     internal EditorWindow(PixelBuffer image, IEditorHost host, PixelRect screenArea)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(host);
         _host = host;
+        _appliedSettings = host.Settings;
+        _options = ToolOptions.FromSettings(_appliedSettings);
         _history = History<EditorDocument>.Start(EditorDocument.Create(image));
         InitializeComponent();
 
-        _flyouts = new FlyoutBuilder(() => _options, options => _options = options);
+        _flyouts = new FlyoutBuilder(() => _options, options => _options = options, RefreshFlyout);
         _tools = new Dictionary<EditorTool, IEditorTool>
         {
             [EditorTool.Select] = new SelectTool(this),
@@ -44,19 +50,28 @@ internal partial class EditorWindow : Window, IEditorContext
             [EditorTool.Shape] = new ShapeTool(this),
             [EditorTool.Text] = new TextTool(this),
             [EditorTool.Step] = new StepTool(this),
+            [EditorTool.Stamp] = new StampTool(this),
+            [EditorTool.Spotlight] = new SpotlightTool(this),
             [EditorTool.Blur] = new ObscureTool(this, redact: false),
             [EditorTool.Redact] = new ObscureTool(this, redact: true),
             [EditorTool.Eraser] = new EraserTool(this),
         };
         _tool = _tools[EditorTool.Select];
 
+        BuildToolStrip();
+        ApplyTaskbarSetting();
         HookCanvasEvents();
         HookWindowEvents();
         ExportSheet.ExportRequested += OnExportRequested;
         ExportSheet.Cancelled += (_, _) => CloseExportPanel();
         PlaceWindow(screenArea, image);
+        _host.SettingsChanged += OnHostSettingsChanged;
+        Closed += (_, _) => _host.SettingsChanged -= OnHostSettingsChanged;
         Loaded += OnLoaded;
     }
+
+    /// <summary>Raised when the editor hides itself in the notification area instead of minimizing.</summary>
+    public event EventHandler? HiddenToTray;
 
     public EditorDocument Document => _history.Present;
 
@@ -65,6 +80,9 @@ internal partial class EditorWindow : Window, IEditorContext
     public double HitTolerance => 6 / EffectiveScale;
 
     public double HandleRadius => 8 / EffectiveScale;
+
+    /// <summary>True until the screenshot has been saved or copied since the last change.</summary>
+    internal bool HasUnsavedWork => !_savedSinceChange;
 
     public Guid? SelectedId
     {
@@ -98,6 +116,37 @@ internal partial class EditorWindow : Window, IEditorContext
 
     public void SwitchTool(EditorTool tool) => ActivateTool(tool, showFlyout: false);
 
+    /// <summary>Brings the editor back from the notification area (or from behind other windows).</summary>
+    public void ShowFromTray()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _restoreState;
+        }
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        this.BringToFront();
+    }
+
+    /// <summary>Closes without the unsaved-changes prompt (the user already confirmed, e.g. when exiting).</summary>
+    internal void DiscardAndClose()
+    {
+        _closeConfirmed = true;
+        Close();
+    }
+
+    private void HideToTray()
+    {
+        CommitTextEditing();
+        CloseFlyout();
+        Hide();
+        HiddenToTray?.Invoke(this, EventArgs.Empty);
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -123,6 +172,36 @@ internal partial class EditorWindow : Window, IEditorContext
         int count = document.Annotations.Count;
         ImageInfo.Text = $"{document.Width:N0} × {document.Height:N0} px" + (count > 0 ? $"   ·   {count} annotation{(count == 1 ? string.Empty : "s")}" : string.Empty);
         TitleDetail.Text = $"{document.Width:N0} × {document.Height:N0}";
+    }
+
+    /// <summary>Applies changed settings live: toolbar, default style and taskbar visibility.</summary>
+    private void OnHostSettingsChanged(object? sender, AppSettings settings)
+    {
+        var previous = _appliedSettings;
+        _appliedSettings = settings;
+        _options = _options.WithChangedDefaults(previous, settings);
+        if (previous.HiddenTools != settings.HiddenTools)
+        {
+            if (settings.HiddenTools.Contains(_tool.Kind))
+            {
+                ActivateTool(EditorTool.Select, showFlyout: false);
+            }
+
+            CloseFlyout();
+            BuildToolStrip();
+        }
+
+        ApplyTaskbarSetting();
+    }
+
+    private void ApplyTaskbarSetting()
+    {
+        ShowInTaskbar = _appliedSettings.ShowEditorInTaskbar;
+        MinimizeButton.ToolTip = ShowInTaskbar ? "Minimize" : "Minimize to the notification area";
+        if (!ShowInTaskbar && WindowState == WindowState.Minimized && IsVisible)
+        {
+            HideToTray(); // it lost its taskbar button while minimized: keep it reachable from the tray
+        }
     }
 
     private void Undo()
@@ -152,12 +231,26 @@ internal partial class EditorWindow : Window, IEditorContext
         Deactivated += (_, _) => CloseFlyout();
         LocationChanged += (_, _) => CloseFlyout();
         SizeChanged += (_, _) => CloseFlyout();
-        StateChanged += (_, _) =>
+        StateChanged += (_, _) => OnWindowStateChanged();
+    }
+
+    private void OnWindowStateChanged()
+    {
+        if (WindowState == WindowState.Minimized)
         {
-            bool maximized = WindowState == WindowState.Maximized;
-            MaximizeIcon.Data = (Geometry)FindResource(maximized ? "Icon.Restore" : "Icon.Maximize");
-            Frame.Margin = maximized ? new Thickness(7) : new Thickness(0); // WindowChrome overhangs the screen when maximized
-        };
+            if (!ShowInTaskbar)
+            {
+                // Without a taskbar button a minimized window would be a stub above the taskbar (Win+Down, Win+M).
+                HideToTray();
+            }
+
+            return;
+        }
+
+        _restoreState = WindowState;
+        bool maximized = WindowState == WindowState.Maximized;
+        MaximizeIcon.Data = (Geometry)FindResource(maximized ? "Icon.Restore" : "Icon.Maximize");
+        Frame.Margin = maximized ? new Thickness(7) : new Thickness(0); // WindowChrome overhangs the screen when maximized
     }
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
@@ -206,7 +299,7 @@ internal partial class EditorWindow : Window, IEditorContext
             return;
         }
 
-        if (modifiers == ModifierKeys.None && ToolForKey(key) is { } tool)
+        if (modifiers == ModifierKeys.None && ToolCatalog.ForKey(key, _appliedSettings.HiddenTools) is { } tool)
         {
             ActivateTool(tool, showFlyout: false);
             e.Handled = true;
@@ -251,29 +344,30 @@ internal partial class EditorWindow : Window, IEditorContext
         }
     }
 
-    private static EditorTool? ToolForKey(Key key) => key switch
-    {
-        Key.V => EditorTool.Select,
-        Key.C => EditorTool.Crop,
-        Key.P => EditorTool.Pen,
-        Key.H => EditorTool.Highlighter,
-        Key.A => EditorTool.Arrow,
-        Key.R => EditorTool.Shape,
-        Key.T => EditorTool.Text,
-        Key.N => EditorTool.Step,
-        Key.B => EditorTool.Blur,
-        Key.D => EditorTool.Redact,
-        Key.E => EditorTool.Eraser,
-        _ => null,
-    };
-
     private void OnUndo(object sender, RoutedEventArgs e) => Undo();
 
     private void OnRedo(object sender, RoutedEventArgs e) => Redo();
 
     private void OnNewCapture(object sender, RoutedEventArgs e) => _host.StartCapture();
 
-    private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        CommitTextEditing();
+        CloseFlyout();
+        _host.OpenSettings();
+    }
+
+    private void OnMinimize(object sender, RoutedEventArgs e)
+    {
+        if (ShowInTaskbar)
+        {
+            WindowState = WindowState.Minimized;
+        }
+        else
+        {
+            HideToTray();
+        }
+    }
 
     private void OnMaximize(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;

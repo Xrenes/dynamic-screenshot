@@ -44,6 +44,7 @@ internal static class SelfTestRunner
             return (passed, details);
         }));
         results.Add(await RunCaseAsync("Annotations flatten correctly (redact, blur, arrow, text)", () => Task.FromResult(CheckFlattening(folder))));
+        results.Add(await RunCaseAsync("Decorations render (spotlight, stickers, text styles and fonts, dashed lines)", () => Task.FromResult(DecorationChecks.Run(folder))));
         results.Add(await RunCaseAsync("Export PNG, JPEG, PDF (single page and A4 pages)", () => CheckExportsAsync(stitched ?? SampleImage(), folder)));
         if (arguments.IncludeBrowser)
         {
@@ -61,6 +62,7 @@ internal static class SelfTestRunner
             }
             results.Add(await RunCaseAsync("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder)));
             results.Add(await RunCaseAsync("UI: settings window", () => UiFlowTests.SettingsAsync(folder)));
+            results.Add(await RunCaseAsync("UI: tray icon, no taskbar button, minimize to tray", () => UiFlowTests.TrayAsync(folder)));
         }
 
         string report = WriteReport(folder, results);
@@ -141,7 +143,7 @@ internal static class SelfTestRunner
         var redact = new ObscureAnnotation(new RectD(20, 20, 120, 60), ObscureMode.Redact, 0, ArgbColor.Black);
         var blur = new ObscureAnnotation(new RectD(200, 20, 150, 100), ObscureMode.Blur, 8, ArgbColor.Black);
         var arrow = new LineAnnotation(new PointD(40, 260), new PointD(300, 170), Palette.Red, 6, LineKind.Arrow);
-        var text = new TextAnnotation(new PointD(30, 120), "Hello", Palette.Blue, 30, Bold: true, HasBackground: false);
+        var text = new TextAnnotation(new PointD(30, 120), "Hello", Palette.Blue, 30, Bold: true, TextStyle.Plain);
         var document = EditorDocument.Create(image).Add(redact).Add(blur).Add(arrow).Add(text);
 
         var flat = DocumentFlattener.Flatten(document, new EffectCache());

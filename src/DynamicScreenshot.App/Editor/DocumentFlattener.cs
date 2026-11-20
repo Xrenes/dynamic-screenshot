@@ -20,14 +20,16 @@ internal static class DocumentFlattener
     {
         ArgumentNullException.ThrowIfNull(document);
         var basePixels = ObscureRenderer.ApplyAll(document);
-        var vectors = document.Annotations.Where(a => a is not ObscureAnnotation).ToList();
-        if (vectors.Count == 0)
+        var spotlights = document.Annotations.OfType<SpotlightAnnotation>().ToList();
+        var vectors = document.Annotations.Where(a => a is not (ObscureAnnotation or SpotlightAnnotation)).ToList();
+        if (vectors.Count == 0 && spotlights.Count == 0)
         {
             return basePixels;
         }
 
         int width = basePixels.Width;
         int height = basePixels.Height;
+        var imageArea = new Rect(0, 0, width, height);
         var result = new int[width * height];
         var tile = new int[width * Math.Min(TileHeight, height)];
         for (int top = 0; top < height; top += TileHeight)
@@ -40,6 +42,7 @@ internal static class DocumentFlattener
             {
                 dc.DrawImage(BitmapInterop.ToBitmapSource(basePixels.CropRows(top, tileHeight), opaque: true), new Rect(0, 0, width, tileHeight));
                 dc.PushTransform(new TranslateTransform(0, -top));
+                AnnotationPainter.PaintSpotlights(dc, spotlights, imageArea); // spans every tile
                 foreach (var annotation in vectors)
                 {
                     if (AnnotationGeometry.Bounds(annotation).IntersectsWith(tileArea))

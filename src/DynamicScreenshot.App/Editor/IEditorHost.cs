@@ -7,7 +7,12 @@ internal interface IEditorHost
 {
     AppSettings Settings { get; }
 
+    /// <summary>Raised after settings change (toolbar, default style, taskbar visibility, export choices).</summary>
+    event EventHandler<AppSettings>? SettingsChanged;
+
     void StartCapture();
+
+    void OpenSettings();
 
     void Notify(string title, string message, Action? onClick = null);
 
