@@ -1,28 +1,39 @@
 using System.Diagnostics;
 using System.Windows;
 using DynamicScreenshot.App.Capture;
+using DynamicScreenshot.App.Dialogs;
 using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.App.Settings;
+using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App;
 
-/// <summary>The running app: tray icon, global hotkey, settings, capture sessions and editor windows.</summary>
+/// <summary>
+/// The running app: tray icon, global hotkey, settings, capture sessions and editor windows. It lives in the
+/// notification area: its windows have no taskbar buttons (unless chosen in Settings), and a left-click on the
+/// icon brings open editors back, or, with none open, shows Settings (or starts a capture, if chosen).
+/// </summary>
 internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
 {
-    private readonly SettingsStore _store = new();
+    private readonly SettingsStore _store;
     private readonly TrayIcon _tray;
     private readonly HotkeyManager _hotkeys;
     private readonly CaptureCoordinator _capture = new();
+    private readonly List<EditorWindow> _editors = [];
     private SettingsWindow? _settingsWindow;
+    private bool _trayHintShown;
     private bool _disposed;
 
-    public AppHost()
+    /// <param name="store">Where settings are kept; tests pass a store in a temporary folder.</param>
+    public AppHost(SettingsStore? store = null)
     {
+        _store = store ?? new SettingsStore();
         Settings = _store.Load();
-        _tray = new TrayIcon();
+        _tray = new TrayIcon(EditorMenuEntries);
+        _tray.Clicked += (_, _) => OnTrayClicked();
         _tray.CaptureRequested += (_, _) => StartCapture();
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.OpenFolderRequested += (_, _) => OpenSaveFolder();
@@ -30,11 +41,19 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += (_, _) => StartCapture();
         _capture.Completed += OnCaptureCompleted;
+        _capture.Failed += (_, message) => _tray.Notify("Capture failed", message, isWarning: true);
     }
+
+    public event EventHandler<AppSettings>? SettingsChanged;
 
     public AppSettings Settings { get; private set; }
 
     public bool IsHotkeyRegistered => _hotkeys.Current is not null;
+
+    /// <summary>The open editor windows, including ones hidden in the notification area.</summary>
+    internal IReadOnlyList<EditorWindow> Editors => _editors;
+
+    internal SettingsWindow? SettingsWindow => _settingsWindow;
 
     public void Start(bool quiet)
     {
@@ -43,7 +62,7 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         SyncStartupRegistration();
         if (Settings.ShowWelcome && !quiet)
         {
-            Notify("Dynamic Screenshot is running", $"Press {Settings.Hotkey} to capture. Right-click the tray icon for options.");
+            Notify("Dynamic Screenshot is running", $"Press {Settings.Hotkey} to capture. Click the icon in the notification area (^) for settings.");
             SaveSettings(Settings with { ShowWelcome = false });
         }
     }
@@ -59,6 +78,36 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
             Log.Error("Could not start a capture.", ex);
             _tray.Notify("Capture failed", "The screen could not be captured. Details were written to the log.", isWarning: true);
         }
+    }
+
+    /// <summary>Left-click on the tray icon: open editors come back first; otherwise Settings (or a capture).</summary>
+    internal void OnTrayClicked()
+    {
+        if (_editors.Count > 0)
+        {
+            ShowEditors();
+            return;
+        }
+
+        if (Settings.TrayClick == TrayClickAction.Capture)
+        {
+            StartCapture();
+        }
+        else
+        {
+            ShowSettings();
+        }
+    }
+
+    internal EditorWindow OpenEditor(PixelBuffer image, PixelRect screenArea)
+    {
+        var editor = new EditorWindow(image, this, screenArea);
+        editor.HiddenToTray += OnEditorHiddenToTray;
+        editor.Closed += (_, _) => _editors.Remove(editor);
+        _editors.Add(editor);
+        editor.Show();
+        editor.Activate();
+        return editor;
     }
 
     public void Notify(string title, string message, Action? onClick = null)
@@ -113,18 +162,20 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
 
     public void ResumeHotkey() => RegisterHotkey(Settings.Hotkey, notifyOnFailure: false);
 
+    public void OpenSettings() => ShowSettings();
+
     public void ShowSettings()
     {
         if (_settingsWindow is not null)
         {
-            _settingsWindow.Activate();
+            _settingsWindow.BringToFront();
             return;
         }
 
         _settingsWindow = new SettingsWindow(this);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
-        _settingsWindow.Activate();
+        _settingsWindow.BringToFront();
     }
 
     public void OpenSaveFolder()
@@ -135,7 +186,8 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
             Directory.CreateDirectory(folder);
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                                       or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             Log.Warn($"Could not open {folder}.", ex);
             _tray.Notify("Folder unavailable", $"Could not open {folder}.", isWarning: true);
@@ -145,6 +197,16 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
     public void Exit()
     {
         Log.Info("Exit requested from the tray.");
+        if (!ConfirmDiscardingUnsavedEditors())
+        {
+            return;
+        }
+
+        foreach (var editor in _editors.ToList())
+        {
+            editor.DiscardAndClose();
+        }
+
         Application.Current.Shutdown();
     }
 
@@ -158,6 +220,50 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         _disposed = true;
         _hotkeys.Dispose();
         _tray.Dispose();
+    }
+
+    private void ShowEditors()
+    {
+        foreach (var editor in _editors.ToList())
+        {
+            editor.ShowFromTray();
+        }
+    }
+
+    private IReadOnlyList<TrayMenuEntry> EditorMenuEntries() => _editors
+        .Select(editor => new TrayMenuEntry($"Show editor  ({editor.Document.Width:N0} × {editor.Document.Height:N0})", editor.ShowFromTray))
+        .ToList();
+
+    /// <summary>The first time an editor hides in the tray, say where it went (even with notifications off).</summary>
+    private void OnEditorHiddenToTray(object? sender, EventArgs e)
+    {
+        if (_trayHintShown)
+        {
+            return;
+        }
+
+        _trayHintShown = true;
+        _tray.Notify(
+            "The editor is still open",
+            "It's in the notification area. Click the Dynamic Screenshot icon (next to the clock, or under the ^ arrow) to bring it back.",
+            isWarning: false,
+            ShowEditors);
+    }
+
+    /// <summary>Exiting closes every editor; ask first when some screenshots were never saved or copied.</summary>
+    private bool ConfirmDiscardingUnsavedEditors()
+    {
+        var unsaved = _editors.Where(editor => editor.HasUnsavedWork).ToList();
+        if (unsaved.Count == 0)
+        {
+            return true;
+        }
+
+        ShowEditors();
+        string message = unsaved.Count == 1
+            ? "One screenshot hasn't been saved or copied yet. Exiting closes it."
+            : $"{unsaved.Count} screenshots haven't been saved or copied yet. Exiting closes them.";
+        return MessageDialog.Show(unsaved[^1], "Exit Dynamic Screenshot?", message, primary: "Exit", secondary: "Keep editing", danger: true);
     }
 
     private void OnCaptureCompleted(object? sender, CaptureResult result)
@@ -175,9 +281,7 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
                 return;
             }
 
-            var editor = new EditorWindow(result.Image, this, result.ScreenArea);
-            editor.Show();
-            editor.Activate();
+            OpenEditor(result.Image, result.ScreenArea);
         }
         catch (Exception ex)
         {
@@ -205,6 +309,7 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
 
     private void SaveSettings(AppSettings settings)
     {
+        bool changed = settings != Settings;
         Settings = settings;
         try
         {
@@ -214,6 +319,11 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         {
             Log.Error("Could not save settings.", ex);
             _tray.Notify("Settings not saved", "Your settings could not be written to disk.", isWarning: true);
+        }
+
+        if (changed)
+        {
+            SettingsChanged?.Invoke(this, settings);
         }
     }
 

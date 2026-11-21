@@ -15,10 +15,12 @@ internal partial class EditorWindow
     private const double MaxZoom = 8;
     private const double CanvasMargin = 28;
     private const int TileHeight = 4096; // keeps each bitmap within GPU texture limits for very long captures
+    private const long LargeImagePixels = 16_000_000;
 
     private double _zoom = 1;
     private double _dpiScale = 1;
     private PixelBuffer? _tiledImage;
+    private int _tileBuild;
     private Point? _panStart;
     private Point _panOffsets;
 
@@ -158,6 +160,9 @@ internal partial class EditorWindow
         ContentHost.MinHeight = Scroller.ViewportHeight;
     }
 
+    /// <summary>Big enough that showing it takes a noticeable moment (about a 1080p screen scrolled 8 times).</summary>
+    private static bool IsLargeImage(PixelBuffer image) => (long)image.Width * image.Height > LargeImagePixels;
+
     private void RebuildTilesIfNeeded(PixelBuffer image)
     {
         if (ReferenceEquals(_tiledImage, image))
@@ -165,22 +170,54 @@ internal partial class EditorWindow
             return;
         }
 
-        _tiledImage = image;
-        TileHost.Children.Clear();
+        StartTiles(image);
         for (int top = 0; top < image.Height; top += TileHeight)
         {
-            int height = Math.Min(TileHeight, image.Height - top);
-            TileHost.Children.Add(new Image
-            {
-                Source = BitmapInterop.ToBitmapSource(image.CropRows(top, height), opaque: true),
-                Width = image.Width,
-                Height = height,
-                Stretch = Stretch.Fill,
-            });
+            AddTile(image, top);
         }
 
+        _tiledImage = image;
+    }
+
+    /// <summary>The same as <see cref="RebuildTilesIfNeeded"/>, one tile at a time so a loading animation keeps moving.</summary>
+    private async Task BuildTilesAsync(PixelBuffer image, IProgress<double> progress)
+    {
+        StartTiles(image);
+        int build = _tileBuild;
+        for (int top = 0; top < image.Height; top += TileHeight)
+        {
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            if (build != _tileBuild)
+            {
+                return; // a newer build replaced this one while it waited
+            }
+
+            AddTile(image, top);
+            progress.Report(Math.Min(1, (top + TileHeight) / (double)image.Height));
+        }
+
+        _tiledImage = image; // only once every tile exists, so a failure part-way is rebuilt later
+    }
+
+    private void StartTiles(PixelBuffer image)
+    {
+        _tiledImage = null;
+        _tileBuild++;
+        TileHost.Children.Clear();
         TileHost.Width = image.Width;
         TileHost.Height = image.Height;
+    }
+
+    private void AddTile(PixelBuffer image, int top)
+    {
+        int height = Math.Min(TileHeight, image.Height - top);
+        TileHost.Children.Add(new Image
+        {
+            Source = BitmapInterop.ToBitmapSource(image.CropRows(top, height), opaque: true),
+            Width = image.Width,
+            Height = height,
+            Stretch = Stretch.Fill,
+        });
     }
 
     /// <summary>Opens on the monitor where the capture happened, sized to the image (max 88% of the work area).</summary>

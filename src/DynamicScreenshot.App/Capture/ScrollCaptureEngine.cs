@@ -47,7 +47,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private const int MaxStalls = 2;
     private const int MaxFailures = 3;
     private const double SmallChangeFraction = 0.08;
-    private const string IdleMessage = "Scroll inside the area, drag an arrow, or press Auto.";
+    private const string IdleMessage = "Scroll inside the area, use the arrow keys, drag an arrow, or press Auto.";
 
     private readonly PixelRect _area;
     private readonly StitchAxis _axis;
@@ -316,12 +316,47 @@ internal sealed class ScrollCaptureEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// One step. Until a way of scrolling this app is known, every way is tried within the same step, so a single key
+    /// press either scrolls or ends with a clear "doesn't scroll this way" instead of silently waiting for more presses.
+    /// </summary>
     private void ScrollOnce(RegionGrabber grabber, ScrollCommand command)
     {
         SetStatus(EngineStatus.Scrolling, "Scrolling and stitching…");
         Publish();
-        var before = _lastFrame!;
-        Inject(command.Direction, command.Delta);
+        while (!_stopRequested)
+        {
+            var before = _lastFrame!;
+            var frame = ScrollAndSettle(grabber, command.Direction, command.Delta, before);
+            var update = _session!.AddFrame(frame);
+            if (!_methodConfirmed && update.Kind == StitchUpdateKind.Failed && CrossAxisMotion.Moved(before, frame, _axis))
+            {
+                // This way moves the content across the capture here (Shift + wheel often scrolls down instead of
+                // sideways): put the view back and treat it as not scrolling.
+                Log.Info($"Scrolling {command.Direction} via {_method} moved the content the other way; undoing it.");
+                _lastFrame = ScrollAndSettle(grabber, command.Direction.Opposite(), command.Delta, frame);
+                update = update with { Kind = StitchUpdateKind.NoMovement };
+            }
+            else
+            {
+                _lastFrame = frame;
+            }
+
+            if (update.Kind == StitchUpdateKind.NoMovement && !_methodConfirmed && TryNextMethod(command))
+            {
+                SetStatus(EngineStatus.Scrolling, "Trying another way to scroll this app…");
+                Publish(force: true);
+                continue; // the same step, another way
+            }
+
+            HandleScrollResult(grabber, command, update);
+            return;
+        }
+    }
+
+    private PixelBuffer ScrollAndSettle(RegionGrabber grabber, ScrollDirection direction, int delta, PixelBuffer before)
+    {
+        Inject(direction, delta);
         Thread.Sleep(SettleDelayMs);
         var frame = WaitForStable(grabber, Grab(grabber));
         if (frame.ContentEquals(before))
@@ -330,8 +365,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
             frame = WaitForStable(grabber, Grab(grabber));
         }
 
-        _lastFrame = frame;
-        HandleScrollResult(grabber, command, _session!.AddFrame(frame));
+        return frame;
     }
 
     private void HandleScrollResult(RegionGrabber grabber, ScrollCommand command, StitchUpdate update)
@@ -353,10 +387,9 @@ internal sealed class ScrollCaptureEngine : IDisposable
 
             case StitchUpdateKind.NoMovement:
                 _pacer = _pacer.AfterStall();
-                if (!_methodConfirmed && TryNextMethod(command))
+                if (!_methodConfirmed)
                 {
-                    SetStatus(EngineStatus.Scrolling, "Trying another way to scroll this app…");
-                    Publish(force: true);
+                    CannotScrollThisWay(command.Direction); // every way of scrolling was tried for this step
                 }
                 else if (++_stalls >= MaxStalls)
                 {
@@ -444,20 +477,46 @@ internal sealed class ScrollCaptureEngine : IDisposable
     {
         StopAutomaticScrolling();
         _stalls = 0;
-        SetStatus(
-            EngineStatus.EndReached,
-            _methodConfirmed
-                ? "Reached the end — press Done to open the editor."
-                : "This area didn't scroll. Try your mouse wheel inside it.");
+        SetStatus(EngineStatus.EndReached, "Reached the end — press Done to open the editor.");
         Publish(force: true);
     }
 
-    private void StopAutomaticScrolling()
+    /// <summary>
+    /// No way of scrolling moved the area in that direction. Says so plainly and suggests the other directions (the
+    /// overlay lets the capture change direction while nothing has been captured); the next try starts over.
+    /// </summary>
+    private void CannotScrollThisWay(ScrollDirection direction)
+    {
+        StopAutomaticScrolling(stopDrive: true);
+        _method = ScrollMethod.PostToTarget;
+        string message = _hasScrolled
+            ? "Reached the end — press Done to open the editor."
+            : direction switch
+            {
+                ScrollDirection.Right => "This area doesn't scroll sideways. Press ↓ or ↑ to capture up or down instead.",
+                ScrollDirection.Left => "This area doesn't scroll left from here. Press → for right, or ↓ ↑ for up and down.",
+                ScrollDirection.Up => "This area doesn't scroll up from here. Press ↓ for down, or ← → for sideways.",
+                _ => "This area doesn't scroll down. Press → or ← to capture sideways instead.",
+            };
+        Log.Info($"No way of scrolling moved the area {direction}.");
+        SetStatus(EngineStatus.NeedsAttention, message);
+        Publish(force: true);
+    }
+
+    /// <summary>
+    /// Stops auto-scrolling and queued steps. A held key or drag keeps going (at the end of an endless page it picks
+    /// up new content) unless <paramref name="stopDrive"/>: then it stays stopped until pressed again or moved.
+    /// </summary>
+    private void StopAutomaticScrolling(bool stopDrive = false)
     {
         lock (_gate)
         {
             _auto = null;
             _steps.Clear();
+            if (stopDrive)
+            {
+                _driveSpeed = 0;
+            }
         }
     }
 
@@ -469,14 +528,14 @@ internal sealed class ScrollCaptureEngine : IDisposable
             order.Add(ScrollMethod.PostToRoot);
         }
 
-        if (_axis == StitchAxis.Horizontal)
-        {
-            order.Add(ScrollMethod.ShiftWheel);
-        }
-
         if (!command.IsDrag)
         {
             order.Add(ScrollMethod.SendInput); // moves the cursor briefly, so never while the user drags
+        }
+
+        if (_axis == StitchAxis.Horizontal && !command.IsDrag)
+        {
+            order.Add(ScrollMethod.ShiftWheel); // last, and not while dragging: many apps scroll down with it (that gets undone)
         }
 
         int index = order.IndexOf(_method);
@@ -492,6 +551,11 @@ internal sealed class ScrollCaptureEngine : IDisposable
 
     private void Inject(ScrollDirection direction, int delta)
     {
+        if (_stopRequested)
+        {
+            return; // finished, or replaced by a capture in another direction: this one scrolls no more
+        }
+
         int x = _area.X + (_area.Width / 2);
         int y = _area.Y + (_area.Height / 2);
         bool delivered = _method switch

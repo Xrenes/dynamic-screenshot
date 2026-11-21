@@ -60,7 +60,13 @@ public partial class CaptureOverlayWindow : Window
             LayoutChrome();
         };
         PreviewKeyDown += OnPreviewKeyDown;
-        Closed += (_, _) => DisposeEngine();
+        PreviewKeyUp += OnPreviewKeyUp;
+        Deactivated += (_, _) => StopDirectInput(); // a held key or middle-click scroll must not outlive the focus
+        Closed += (_, _) =>
+        {
+            StopDirectInput();
+            DisposeEngine();
+        };
     }
 
     private enum OverlayMode
@@ -109,6 +115,7 @@ public partial class CaptureOverlayWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         ApplyMonitorBounds();
+        HookTiltWheel();
     }
 
     /// <summary>Covers exactly this monitor, in physical pixels (taskbar included).</summary>
@@ -135,7 +142,7 @@ public partial class CaptureOverlayWindow : Window
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (_mode == OverlayMode.Live)
         {
-            e.Handled = HandleLiveKey(key);
+            e.Handled = HandleLiveKey(key, e.IsRepeat);
             return;
         }
 
@@ -165,8 +172,12 @@ public partial class CaptureOverlayWindow : Window
                 StartLive(ScrollDirection.Down, autoStart: true);
                 e.Handled = true;
                 break;
-            case Key.Left or Key.Right or Key.Up or Key.Down when selected:
+            case Key.Left or Key.Right or Key.Up or Key.Down when selected && ctrl:
                 NudgeSelection(key, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1);
+                e.Handled = true;
+                break;
+            case Key.Left or Key.Right or Key.Up or Key.Down when selected:
+                StartTowards(DirectionForKey(key)); // the arrow picks the scrolling direction
                 e.Handled = true;
                 break;
         }

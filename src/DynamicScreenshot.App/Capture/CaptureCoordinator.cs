@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Interop;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Imaging;
@@ -15,7 +17,13 @@ internal sealed class CaptureCoordinator
 {
     private readonly List<CaptureOverlayWindow> _overlays = [];
 
+    /// <summary>This app's own windows hidden for the capture (see <see cref="IStepsAsideDuringCapture"/>).</summary>
+    private readonly List<Window> _steppedAside = [];
+
     public event EventHandler<CaptureResult>? Completed;
+
+    /// <summary>A capture ended without the picture the user asked for; the message says why, in plain words.</summary>
+    public event EventHandler<string>? Failed;
 
     public bool IsActive => _overlays.Count > 0;
 
@@ -35,20 +43,29 @@ internal sealed class CaptureCoordinator
         }
 
         var desktop = Monitors.VirtualBounds(monitors);
-        var snapshot = ScreenCapture.Capture(desktop);
-        var locator = WindowLocator.Snapshot();
-        foreach (var monitor in monitors)
+        try
         {
-            var area = monitor.Bounds.Offset(-desktop.X, -desktop.Y).Intersect(snapshot.Bounds);
-            if (!area.IsEmpty)
+            StepAside();
+            var snapshot = ScreenCapture.Capture(desktop);
+            var locator = WindowLocator.Snapshot();
+            foreach (var monitor in monitors)
             {
-                _overlays.Add(new CaptureOverlayWindow(this, monitor, snapshot.Crop(area), locator, settings));
+                var area = monitor.Bounds.Offset(-desktop.X, -desktop.Y).Intersect(snapshot.Bounds);
+                if (!area.IsEmpty)
+                {
+                    _overlays.Add(new CaptureOverlayWindow(this, monitor, snapshot.Crop(area), locator, settings));
+                }
+            }
+
+            foreach (var overlay in _overlays)
+            {
+                overlay.Show();
             }
         }
-
-        foreach (var overlay in _overlays)
+        catch
         {
-            overlay.Show();
+            CloseAll(); // no half-open capture, and the hidden windows come back
+            throw;
         }
 
         FocusOverlayUnderCursor();
@@ -79,14 +96,93 @@ internal sealed class CaptureCoordinator
         Log.Info("Capture cancelled.");
     }
 
+    internal void Fail(string message)
+    {
+        CloseAll();
+        Log.Warn($"Capture failed: {message}");
+        Failed?.Invoke(this, message);
+    }
+
     private void CloseAll()
     {
         var overlays = _overlays.ToList();
         _overlays.Clear();
-        foreach (var overlay in overlays)
+        try
         {
-            overlay.CloseOverlay();
+            foreach (var overlay in overlays)
+            {
+                try
+                {
+                    overlay.CloseOverlay();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    Log.Warn("A capture overlay could not be closed cleanly.", ex);
+                }
+            }
         }
+        finally
+        {
+            ComeBack(); // the app's own windows always come back, whatever happened above
+        }
+    }
+
+    /// <summary>
+    /// Hides this app's visible editor and Settings windows before the screen is frozen, so the capture shows (and can
+    /// scroll) the apps behind them instead. They disappear at once (no fade) and the screen is redrawn without them.
+    /// </summary>
+    private void StepAside()
+    {
+        var windows = Application.Current?.Windows.OfType<Window>().Where(w => w is IStepsAsideDuringCapture && w.IsVisible).ToList() ?? [];
+        foreach (var window in windows)
+        {
+            SetTransitions(window, enabled: false);
+            window.Hide();
+            _steppedAside.Add(window);
+        }
+
+        if (_steppedAside.Count > 0)
+        {
+            NativeMethods.DwmFlush();
+            NativeMethods.DwmFlush();
+        }
+    }
+
+    /// <summary>Brings the hidden windows back without taking the focus (a new editor opens in front of them).</summary>
+    private void ComeBack()
+    {
+        foreach (var window in _steppedAside)
+        {
+            bool activates = window.ShowActivated;
+            try
+            {
+                window.ShowActivated = false;
+                window.Show();
+            }
+            catch (InvalidOperationException ex)
+            {
+                Log.Warn("A window could not come back after the capture; it was closed meanwhile.", ex);
+            }
+            finally
+            {
+                window.ShowActivated = activates;
+                SetTransitions(window, enabled: true);
+            }
+        }
+
+        _steppedAside.Clear();
+    }
+
+    private static void SetTransitions(Window window, bool enabled)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        int disabled = enabled ? 0 : 1;
+        NativeMethods.DwmSetWindowAttributeInt(hwnd, NativeMethods.DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int));
     }
 
     private void FocusOverlayUnderCursor()

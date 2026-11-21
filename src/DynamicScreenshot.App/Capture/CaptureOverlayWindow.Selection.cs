@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.Core.Imaging;
+using DynamicScreenshot.Core.Stitching;
 
 namespace DynamicScreenshot.App.Capture;
 
@@ -59,6 +60,9 @@ public partial class CaptureOverlayWindow
         Root.MouseLeftButtonUp += OnRootMouseUp;
         Root.MouseRightButtonUp += OnRootRightClick;
         Root.MouseWheel += OnRootWheel;
+        Root.PreviewMouseDown += OnRootPreviewMouseDown;
+        Root.PreviewMouseUp += OnRootPreviewMouseUp;
+        Root.LostMouseCapture += (_, _) => EndPan();
         Hud.MouseLeftButtonDown += (_, e) => e.Handled = true;
     }
 
@@ -107,6 +111,12 @@ public partial class CaptureOverlayWindow
     private void OnRootMouseMove(object sender, MouseEventArgs e)
     {
         var position = e.GetPosition(this);
+        if (_panAnchor is { } anchor)
+        {
+            UpdatePan(position, anchor);
+            return;
+        }
+
         switch (_mode)
         {
             case OverlayMode.Hover:
@@ -171,9 +181,29 @@ public partial class CaptureOverlayWindow
         e.Handled = true;
     }
 
-    /// <summary>Mouse wheel while hovering switches between an inner panel and its whole window.</summary>
+    /// <summary>
+    /// Mouse wheel: with an area selected (or capturing), scrolls that way (Shift = sideways); while hovering,
+    /// switches between an inner panel and its whole window.
+    /// </summary>
     private void OnRootWheel(object sender, MouseWheelEventArgs e)
     {
+        if (_mode is OverlayMode.Selected or OverlayMode.Live && e.Delta != 0)
+        {
+            e.Handled = true;
+            (int notch, _wheel) = _wheel.Add(e.Delta);
+            if (notch == 0)
+            {
+                return; // part of a notch (high-resolution wheel or touchpad): wait for the rest
+            }
+
+            bool sideways = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            var requested = sideways
+                ? (notch < 0 ? ScrollDirection.Right : ScrollDirection.Left)
+                : (notch < 0 ? ScrollDirection.Down : ScrollDirection.Up);
+            HandleWheel(requested, plainWheel: !sideways);
+            return;
+        }
+
         if (_mode != OverlayMode.Hover || _candidates.Count < 2)
         {
             return;

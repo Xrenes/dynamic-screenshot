@@ -32,35 +32,53 @@ internal static class SelfTestRunner
         var results = new List<SelfTestResult>();
         PixelBuffer? stitched = null;
 
-        results.Add(await RunCaseAsync("Scrolling capture — vertical (sticky header + scrollbar)", async () =>
+        // --only <words> runs just the checks whose names contain those words.
+        async Task Run(string name, Func<Task<(bool Passed, string Details)>> test)
+        {
+            if (arguments.Only is { Length: > 0 } only && !name.Contains(only, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            results.Add(await RunCaseAsync(name, test));
+        }
+
+        await Run("Scrolling capture — vertical (sticky header + scrollbar)", async () =>
         {
             var (passed, details, image) = await CaptureFixtureAsync(horizontal: false, folder);
             stitched = image;
             return (passed, details);
-        }));
-        results.Add(await RunCaseAsync("Scrolling capture — horizontal", async () =>
+        });
+        await Run("Scrolling capture — horizontal", async () =>
         {
             var (passed, details, _) = await CaptureFixtureAsync(horizontal: true, folder);
             return (passed, details);
-        }));
-        results.Add(await RunCaseAsync("Annotations flatten correctly (redact, blur, arrow, text)", () => Task.FromResult(CheckFlattening(folder))));
-        results.Add(await RunCaseAsync("Export PNG, JPEG, PDF (single page and A4 pages)", () => CheckExportsAsync(stitched ?? SampleImage(), folder)));
+        });
+        await Run("Annotations flatten correctly (redact, blur, arrow, text)", () => Task.FromResult(CheckFlattening(folder)));
+        await Run("Decorations render (spotlight, stickers, text styles and fonts, dashed lines)", () => Task.FromResult(DecorationChecks.Run(folder)));
+        await Run("Text recognition and selectable PDF text", () => TextChecks.RunAsync(folder));
+        await Run("Export PNG, JPEG, PDF (single page and A4 pages)", () => CheckExportsAsync(stitched ?? SampleImage(), folder));
         if (arguments.IncludeBrowser)
         {
-            results.Add(await RunCaseAsync("Scrolling capture — Microsoft Edge web page", () => BrowserFixture.RunAsync(folder)));
+            await Run("Scrolling capture — Microsoft Edge web page", () => BrowserFixture.RunAsync(folder));
         }
 
         if (arguments.UiTests)
         {
-            results.Add(await RunCaseAsync("UI: global hotkey Alt + S", UiFlowTests.HotkeyAsync));
-            results.Add(await RunCaseAsync("UI: capture overlay — select and capture", () => UiFlowTests.OverlaySelectionAsync(folder)));
-            results.Add(await RunCaseAsync("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder)));
+            await Run("UI: global hotkey Alt + S", UiFlowTests.HotkeyAsync);
+            await Run("UI: capture overlay — select and capture", () => UiFlowTests.OverlaySelectionAsync(folder));
+            await Run("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder));
+            await Run("UI: arrow keys, wheel and middle-click pick the scroll direction", () => UiFlowTests.OverlayDirectionsAsync(folder));
             if (arguments.IncludeBrowser)
             {
-                results.Add(await RunCaseAsync("UI: capture overlay — scroll capture of an Edge web page", () => UiFlowTests.OverlayEdgeCaptureAsync(folder)));
+                await Run("UI: capture overlay — scroll capture of an Edge web page", () => UiFlowTests.OverlayEdgeCaptureAsync(folder));
+                await Run("UI: arrow keys and wheel pick the direction on an Edge web page, which can't scroll sideways", () => UiFlowTests.OverlayEdgeDirectionsAsync(folder));
             }
-            results.Add(await RunCaseAsync("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder)));
-            results.Add(await RunCaseAsync("UI: settings window", () => UiFlowTests.SettingsAsync(folder)));
+
+            await Run("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder));
+            await Run("UI: settings window", () => UiFlowTests.SettingsAsync(folder));
+            await Run("UI: tray icon, no taskbar button, minimize to tray", () => UiFlowTests.TrayAsync(folder));
+            await Run("UI: loading card for a big screenshot (open, save PDF with text)", () => UiFlowTests.LoadingAsync(folder));
         }
 
         string report = WriteReport(folder, results);
@@ -141,7 +159,7 @@ internal static class SelfTestRunner
         var redact = new ObscureAnnotation(new RectD(20, 20, 120, 60), ObscureMode.Redact, 0, ArgbColor.Black);
         var blur = new ObscureAnnotation(new RectD(200, 20, 150, 100), ObscureMode.Blur, 8, ArgbColor.Black);
         var arrow = new LineAnnotation(new PointD(40, 260), new PointD(300, 170), Palette.Red, 6, LineKind.Arrow);
-        var text = new TextAnnotation(new PointD(30, 120), "Hello", Palette.Blue, 30, Bold: true, HasBackground: false);
+        var text = new TextAnnotation(new PointD(30, 120), "Hello", Palette.Blue, 30, Bold: true, TextStyle.Plain);
         var document = EditorDocument.Create(image).Add(redact).Add(blur).Add(arrow).Add(text);
 
         var flat = DocumentFlattener.Flatten(document, new EffectCache());

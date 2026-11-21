@@ -23,6 +23,9 @@ internal enum HandleKind
 /// <summary>Bounds, hit testing and resize handles for annotations (image-pixel coordinates).</summary>
 internal static class AnnotationGeometry
 {
+    /// <summary>How far from a spotlight's edge (in image pixels, before tolerance) a click still picks it.</summary>
+    private const double SpotlightEdge = 8;
+
     public static Rect Bounds(Annotation annotation) => annotation switch
     {
         StrokeAnnotation stroke => Inflate(PointBounds(stroke.Points), (stroke.Thickness / 2) + 1),
@@ -30,7 +33,9 @@ internal static class AnnotationGeometry
         ShapeAnnotation shape => Inflate(ToRect(shape.Bounds), (shape.Thickness / 2) + 1),
         TextAnnotation text => AnnotationPainter.TextBounds(text),
         StepAnnotation step => new Rect(step.Center.X - (step.Diameter / 2), step.Center.Y - (step.Diameter / 2), step.Diameter, step.Diameter),
+        StampAnnotation stamp => new Rect(stamp.Center.X - (stamp.Size / 2), stamp.Center.Y - (stamp.Size / 2), stamp.Size, stamp.Size * 1.06), // + shadow
         ObscureAnnotation obscure => ToRect(obscure.Bounds),
+        SpotlightAnnotation spotlight => ToRect(spotlight.Bounds),
         _ => Rect.Empty,
     };
 
@@ -38,8 +43,11 @@ internal static class AnnotationGeometry
     {
         StrokeAnnotation stroke => DistanceToPolyline(stroke.Points, point) <= (stroke.Thickness / 2) + tolerance,
         LineAnnotation line => DistanceToSegment(point, ToPoint(line.Start), ToPoint(line.End)) <= (line.Thickness / 2) + tolerance
-            || (line.Kind == LineKind.Arrow && (point - ToPoint(line.End)).Length <= AnnotationPainter.ArrowHeadLength(line) * 0.6),
-        ShapeAnnotation shape => shape.Filled ? Inflate(ToRect(shape.Bounds), tolerance).Contains(point) : NearOutline(shape, point, tolerance),
+            || (line.Kind == LineKind.Arrow && (point - ToPoint(line.End)).Length <= AnnotationPainter.ArrowHeadLength(line) * 0.6)
+            || (line.Kind == LineKind.Arrow && line.DoubleHeaded && (point - ToPoint(line.Start)).Length <= AnnotationPainter.ArrowHeadLength(line) * 0.6),
+        ShapeAnnotation shape => shape.Filled ? Inflate(ToRect(shape.Bounds), tolerance).Contains(point) : NearOutline(shape.Bounds, shape.Kind, shape.Thickness, point, tolerance),
+        // A spotlight is picked by its edge, so whatever is shown inside it stays clickable.
+        SpotlightAnnotation spotlight => NearOutline(spotlight.Bounds, spotlight.Shape, SpotlightEdge, point, tolerance),
         _ => Inflate(Bounds(annotation), tolerance).Contains(point),
     };
 
@@ -67,12 +75,19 @@ internal static class AnnotationGeometry
             yield break;
         }
 
-        if (annotation is not (ShapeAnnotation or ObscureAnnotation))
+        RectD? box = annotation switch
+        {
+            ShapeAnnotation shape => shape.Bounds,
+            ObscureAnnotation obscure => obscure.Bounds,
+            SpotlightAnnotation spotlight => spotlight.Bounds,
+            _ => null,
+        };
+        if (box is not { } bounds)
         {
             yield break;
         }
 
-        var r = annotation is ShapeAnnotation shape ? ToRect(shape.Bounds) : ToRect(((ObscureAnnotation)annotation).Bounds);
+        var r = ToRect(bounds);
         double cx = r.X + (r.Width / 2);
         double cy = r.Y + (r.Height / 2);
         yield return (HandleKind.TopLeft, r.TopLeft);
@@ -96,6 +111,7 @@ internal static class AnnotationGeometry
         HandleKind.End when original is LineAnnotation line => line with { End = line.End.Offset(dx, dy) },
         _ when original is ShapeAnnotation shape => shape with { Bounds = Resize(shape.Bounds, handle, dx, dy) },
         _ when original is ObscureAnnotation obscure => obscure with { Bounds = Resize(obscure.Bounds, handle, dx, dy) },
+        _ when original is SpotlightAnnotation spotlight => spotlight with { Bounds = Resize(spotlight.Bounds, handle, dx, dy) },
         _ => original,
     };
 
@@ -129,8 +145,18 @@ internal static class AnnotationGeometry
 
     public static Point ToPoint(PointD point) => new(point.X, point.Y);
 
-    public static Rect Inflate(Rect rect, double amount) =>
-        rect.IsEmpty ? rect : new Rect(rect.X - amount, rect.Y - amount, rect.Width + (2 * amount), rect.Height + (2 * amount));
+    /// <summary>Grows (or, with a negative amount, shrinks) a rectangle; shrinking past nothing gives an empty rectangle.</summary>
+    public static Rect Inflate(Rect rect, double amount)
+    {
+        if (rect.IsEmpty)
+        {
+            return rect;
+        }
+
+        double width = rect.Width + (2 * amount);
+        double height = rect.Height + (2 * amount);
+        return width < 0 || height < 0 ? Rect.Empty : new Rect(rect.X - amount, rect.Y - amount, width, height);
+    }
 
     private static Rect PointBounds(ImmutableArray<PointD> points)
     {
@@ -144,11 +170,11 @@ internal static class AnnotationGeometry
         return new Rect(minX, minY, maxX - minX, maxY - minY);
     }
 
-    private static bool NearOutline(ShapeAnnotation shape, Point point, double tolerance)
+    private static bool NearOutline(RectD bounds, ShapeKind kind, double thickness, Point point, double tolerance)
     {
-        var r = ToRect(shape.Bounds);
-        double reach = (shape.Thickness / 2) + tolerance;
-        if (shape.Kind == ShapeKind.Rectangle)
+        var r = ToRect(bounds);
+        double reach = (thickness / 2) + tolerance;
+        if (kind == ShapeKind.Rectangle)
         {
             return Inflate(r, reach).Contains(point) && !Inflate(r, -reach).Contains(point);
         }

@@ -14,6 +14,7 @@ using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
+using DynamicScreenshot.Core.Stitching;
 
 namespace DynamicScreenshot.App.Diagnostics;
 
@@ -22,7 +23,7 @@ namespace DynamicScreenshot.App.Diagnostics;
 /// global hotkey, capture overlay (select + scroll capture of another app), every editor tool and option,
 /// and the settings window. Screenshots of each screen are saved next to the report.
 /// </summary>
-internal static class UiFlowTests
+internal static partial class UiFlowTests
 {
     public static async Task<(bool Passed, string Details)> HotkeyAsync()
     {
@@ -43,37 +44,88 @@ internal static class UiFlowTests
     public static async Task<(bool Passed, string Details)> OverlaySelectionAsync(string folder)
     {
         var check = new Checklist();
+        var primary = Monitors.GetAll().FirstOrDefault(m => m.IsPrimary);
+        if (primary is null)
+        {
+            return (false, "No primary display was found.");
+        }
+
+        // The selection, its controls and the saved picture all sit on a test backdrop of our own, so this
+        // test never selects or saves what is on the user's screen.
+        var screen = primary.Bounds;
+        var stage = new PixelRect(screen.X + 220, screen.Y + 130, 560, 480);
+        var backdrop = ShowBackdrop(stage, primary.Scale);
         var coordinator = new CaptureCoordinator();
-        CaptureResult? result = null;
-        coordinator.Completed += (_, r) => result = r;
-        coordinator.Start(new AppSettings());
-        await Task.Delay(700);
-
-        var overlay = Overlays().FirstOrDefault(o => o.Monitor.IsPrimary);
-        check.Expect(overlay is not null, "overlay opens on the primary display");
-        if (overlay is null)
+        try
         {
-            coordinator.Cancel();
-            return check.Result(string.Empty);
+            await Task.Delay(300);
+            CaptureResult? result = null;
+            coordinator.Completed += (_, r) => result = r;
+            coordinator.Start(new AppSettings());
+            await Task.Delay(700);
+
+            var overlay = Overlays().FirstOrDefault(o => o.Monitor.IsPrimary);
+            check.Expect(overlay is not null, "overlay opens on the primary display");
+            if (overlay is null)
+            {
+                return check.Result(string.Empty);
+            }
+
+            await InputDriver.DragAsync(new Point(screen.X + 300, screen.Y + 200), new Point(screen.X + 700, screen.Y + 500));
+            Save(ScreenCapture.Capture(stage), folder, "ui-overlay-selected.png");
+            check.Expect(overlay.Hud.IsVisible, "capture controls appear after selecting");
+            check.Expect(overlay.TabDown.IsVisible && overlay.TabRight.IsVisible, "extension handles appear around the selection");
+            check.Expect(overlay.SizeText.Text == "400 × 300", $"size label shows 400 × 300 (shows '{overlay.SizeText.Text}')");
+
+            await InputDriver.KeysAsync(InputDriver.Enter);
+            await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
+            check.Expect(result is { CopyOnly: false, Image.Width: 400, Image.Height: 300 }, $"Enter captures exactly the selection (got {result?.Image.Width}×{result?.Image.Height})");
+            check.Expect(!Overlays().Any(o => o.IsVisible), "overlay closes after capturing");
+            return check.Result("blurred overlay, drag-select, size label, controls, extension handles and Enter-to-capture.");
+        }
+        finally
+        {
+            if (coordinator.IsActive)
+            {
+                coordinator.Cancel();
+            }
+
+            backdrop.Close();
+        }
+    }
+
+    /// <summary>A plain window of our own (placed in physical pixels) for the overlay test to select on.</summary>
+    private static Window ShowBackdrop(PixelRect area, double scale)
+    {
+        var lines = new StackPanel { Margin = new Thickness(16) };
+        for (int line = 1; line <= 14; line++)
+        {
+            lines.Children.Add(new TextBlock
+            {
+                Text = $"Test backdrop · line {line:00} · alpha bravo charlie delta echo",
+                FontSize = 16,
+                Foreground = Brushes.Black,
+                Margin = new Thickness(0, 0, 0, 12),
+            });
         }
 
-        var screen = overlay.Monitor.Bounds;
-        await InputDriver.DragAsync(new Point(screen.X + 300, screen.Y + 200), new Point(screen.X + 700, screen.Y + 500));
-        Save(ScreenCapture.Capture(screen), folder, "ui-overlay-selected.png");
-        check.Expect(overlay.Hud.IsVisible, "capture controls appear after selecting");
-        check.Expect(overlay.TabDown.IsVisible && overlay.TabRight.IsVisible, "extension handles appear around the selection");
-        check.Expect(overlay.SizeText.Text == "400 × 300", $"size label shows 400 × 300 (shows '{overlay.SizeText.Text}')");
-
-        await InputDriver.KeysAsync(InputDriver.Enter);
-        await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
-        check.Expect(result is { CopyOnly: false, Image.Width: 400, Image.Height: 300 }, $"Enter captures exactly the selection (got {result?.Image.Width}×{result?.Image.Height})");
-        check.Expect(!Overlays().Any(o => o.IsVisible), "overlay closes after capturing");
-        if (result is null)
+        var window = new Window
         {
-            coordinator.Cancel();
-        }
-
-        return check.Result("blurred overlay, drag-select, size label, controls, extension handles and Enter-to-capture.");
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Topmost = true,
+            Left = area.X / scale,
+            Top = area.Y / scale,
+            Width = area.Width / scale,
+            Height = area.Height / scale,
+            Background = new LinearGradientBrush(Color.FromRgb(0xE6, 0xEE, 0xFF), Color.FromRgb(0xFF, 0xF2, 0xDC), 90),
+            Content = lines,
+        };
+        window.Show();
+        NativeMethods.SetWindowPos(new WindowInteropHelper(window).Handle, NativeMethods.HWND_TOPMOST, area.X, area.Y, area.Width, area.Height, NativeMethods.SWP_NOACTIVATE);
+        return window;
     }
 
     public static async Task<(bool Passed, string Details)> OverlayScrollCaptureAsync(string folder)
@@ -138,9 +190,56 @@ internal static class UiFlowTests
         }
     }
 
+    /// <summary>A big screenshot shows the loading card while it opens and while it saves as a PDF with selectable text.</summary>
+    public static async Task<(bool Passed, string Details)> LoadingAsync(string folder)
+    {
+        var check = new Checklist();
+        var host = new TestEditorHost(folder);
+        const int Lines = 90;
+        var lines = Enumerable.Range(1, Lines).Select(n => ($"Report line {n:000}: totals and notes for the long capture", 16.0, 40.0 + ((n - 1) * 150))).ToList();
+        var image = TextChecks.TextPage(1300, 40 + (Lines * 150), lines);
+        var editor = new EditorWindow(image, host, new PixelRect(100, 100, 1300, 900)) { Topmost = true };
+        editor.Show();
+        check.Expect(
+            await WaitUntil(() => editor.BusyOverlay.IsVisible && editor.BusyTitle.Text.StartsWith("Opening", StringComparison.Ordinal), TimeSpan.FromSeconds(5)),
+            "opening a big screenshot shows the loading card");
+        check.Expect(await WaitUntil(() => !editor.IsBusy && !editor.BusyOverlay.IsVisible, TimeSpan.FromSeconds(30)), "the card goes away once the screenshot is open");
+        if (!await FocusAsync(editor))
+        {
+            check.Expect(false, "the editor could not get the keyboard focus, so no keys were sent");
+            editor.DiscardAndClose();
+            return check.Result(string.Empty);
+        }
+
+        await InputDriver.KeysAsync(InputDriver.Control, (byte)'S');
+        await InputDriver.ClickAsync(Center(editor.ExportSheet.FormatPdf));
+        check.Expect(editor.ExportSheet.SelectableText.IsChecked == true, "Selectable text is on for PDFs");
+        int before = Directory.GetFiles(folder, "screenshot-*.pdf").Length;
+        editor.ExportSheet.QuickSaveButton.BringIntoView();
+        await Task.Delay(250);
+        await InputDriver.ClickAsync(Center(editor.ExportSheet.QuickSaveButton));
+        bool saving = await WaitUntil(() => editor.BusyOverlay.IsVisible && editor.BusyOverlay.Opacity > 0.5, TimeSpan.FromSeconds(5));
+        if (saving)
+        {
+            await Task.Delay(300);
+            SaveWindow(editor, folder, "ui-loading-card.png");
+        }
+
+        check.Expect(saving, $"saving shows the loading card ('{editor.BusyTitle.Text}' · '{editor.BusyDetail.Text}')");
+        check.Expect(
+            await WaitUntil(() => Directory.GetFiles(folder, "screenshot-*.pdf").Length > before && !editor.IsBusy, TimeSpan.FromSeconds(120)),
+            "the PDF is saved and the card goes away");
+        string? pdf = Directory.GetFiles(folder, "screenshot-*.pdf").OrderBy(File.GetLastWriteTimeUtc).LastOrDefault();
+        string content = pdf is null ? string.Empty : File.ReadAllText(pdf, Encoding.Latin1);
+        check.Expect(content.Contains("BT 3 Tr", StringComparison.Ordinal) && content.Contains("/ToUnicode", StringComparison.Ordinal), "the PDF has a selectable text layer");
+        editor.Close();
+        await Task.Delay(400);
+        return check.Result($"loading card while opening a {image.Width:N0} × {image.Height:N0} px screenshot and while saving it as a PDF with selectable text.");
+    }
+
     /// <summary>A web page in Edge, scroll-captured through the real overlay (the everyday use case).</summary>
     public static Task<(bool Passed, string Details)> OverlayEdgeCaptureAsync(string folder) =>
-        BrowserFixture.RunThroughOverlayAsync(folder, async area =>
+        BrowserFixture.RunThroughOverlayAsync(folder, "edge-profile-overlay", async (area, _) =>
         {
             var coordinator = new CaptureCoordinator();
             CaptureResult? result = null;
@@ -178,8 +277,12 @@ internal static class UiFlowTests
         var host = new TestEditorHost(folder);
         var editor = new EditorWindow(SampleImage(600, 400), host, new PixelRect(100, 100, 600, 400)) { Topmost = true };
         editor.Show();
-        editor.Activate();
         await Task.Delay(1000);
+        if (!await FocusAsync(editor))
+        {
+            editor.DiscardAndClose();
+            return (false, "The editor could not get the keyboard focus, so no input was sent.");
+        }
 
         Point At(double x, double y) => editor.Surface.PointToScreen(new Point(x, y));
         T? Last<T>() where T : Annotation => editor.Document.Annotations.OfType<T>().LastOrDefault();
@@ -202,8 +305,9 @@ internal static class UiFlowTests
         }
 
         check.Expect(editor.Options.PenColor == Palette.Blue, "picking the blue swatch changes the pen color");
+        check.Expect(editor.Flyout.IsOpen, "the pen options stay open after picking a color");
         Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-flyout.png");
-        await InputDriver.DragAsync(At(40, 40), At(220, 110));
+        await InputDriver.DragAsync(At(300, 25), At(420, 45)); // clear of the open flyout, which sits beside the tool strip
         check.Expect(Last<StrokeAnnotation>()?.Color == Palette.Blue, "pen draws a blue stroke");
         check.Expect(!editor.Flyout.IsOpen, "drawing on the canvas closes the flyout");
         await UseTool("Pen", keepOptionsOpen: true);
@@ -229,6 +333,13 @@ internal static class UiFlowTests
         await InputDriver.TypeAsync("hello");
         await InputDriver.KeysAsync(InputDriver.Enter);
         check.Expect(Last<TextAnnotation>()?.Text == "hello", $"typed text is placed (got '{Last<TextAnnotation>()?.Text}'; after click {textState})");
+
+        // Copy text: Windows text recognition reads the text in the screenshot (the "hello" just typed)
+        Clipboard.Clear();
+        await InputDriver.ClickAsync(Center(editor.CopyTextButton));
+        await WaitUntil(Clipboard.ContainsText, TimeSpan.FromSeconds(15));
+        string read = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
+        check.Expect(read.Contains("hello", StringComparison.OrdinalIgnoreCase), $"Copy text reads the text in the screenshot (got '{read.ReplaceLineEndings(" / ")}')");
         await UseTool("Step");
         await InputDriver.ClickAsync(At(480, 250));
         await InputDriver.ClickAsync(At(540, 250));
@@ -241,6 +352,76 @@ internal static class UiFlowTests
         check.Expect(Last<ObscureAnnotation>()?.Mode == ObscureMode.Redact, "redaction is added");
         check.Expect(editor.Document.Annotations.Count == 9, $"9 annotations drawn (got {editor.Document.Annotations.Count})");
         Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-annotated.png");
+
+        // Decorated tools: a sticker, a spotlight, and text with a chosen font and style
+        await UseTool("Stamp", keepOptionsOpen: true);
+        var star = Descendants<RadioButton>(editor.FlyoutHost).FirstOrDefault(b => b.Tag as string == nameof(StampSymbol.Star));
+        if (star is not null)
+        {
+            await InputDriver.ClickAsync(Center(star));
+            await Task.Delay(300); // the flyout is rebuilt to show the sticker's color
+        }
+
+        check.Expect(editor.Options.StampSymbol == StampSymbol.Star && editor.Options.StampColor == Palette.Yellow, "picking the star sticker also picks its color");
+        check.Expect(editor.Flyout.IsOpen, "the options flyout stays open while choosing");
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-stickers.png");
+        if (editor.Flyout.IsOpen)
+        {
+            await InputDriver.KeysAsync(InputDriver.Escape);
+        }
+
+        await InputDriver.ClickAsync(At(250, 200));
+        check.Expect(Last<StampAnnotation>()?.Symbol == StampSymbol.Star, "clicking places the star sticker");
+
+        await UseTool("Spotlight");
+        await InputDriver.DragAsync(At(30, 20), At(200, 120));
+        var spotlight = Last<SpotlightAnnotation>();
+        check.Expect(spotlight is { Bounds.Width: > 150 }, "dragging adds a spotlight");
+        var lit = DocumentFlattener.Flatten(editor.Document, editor.Surface.Effects);
+        var original = editor.Document.Image;
+        check.Expect(
+            Brightness(lit.GetPixel(590, 230)) < Brightness(original.GetPixel(590, 230)) - 40 && lit.GetPixel(180, 40) == original.GetPixel(180, 40),
+            "the spotlight dims everything else and keeps its own area unchanged");
+
+        await UseTool("Text", keepOptionsOpen: true);
+        var fonts = Descendants<ComboBox>(editor.FlyoutHost).FirstOrDefault();
+        var georgia = fonts?.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == "Georgia");
+        if (fonts is not null && georgia is not null)
+        {
+            fonts.SelectedItem = georgia;
+        }
+
+        var outline = Descendants<RadioButton>(editor.FlyoutHost).FirstOrDefault(b => b.Content as string == "Outline");
+        if (outline is not null)
+        {
+            await InputDriver.ClickAsync(Center(outline));
+        }
+
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-text-options.png");
+        if (editor.Flyout.IsOpen)
+        {
+            await InputDriver.KeysAsync(InputDriver.Escape);
+        }
+
+        await InputDriver.ClickAsync(At(200, 250));
+        await InputDriver.TypeAsync("fancy"); // the input driver types unshifted letters
+        await InputDriver.KeysAsync(InputDriver.Enter);
+        var fancy = Last<TextAnnotation>();
+        check.Expect(fancy is { Text: "fancy", FontFamily: "Georgia", Style: TextStyle.Outline }, $"text uses the chosen font and style (got '{fancy?.Text}', {fancy?.FontFamily}, {fancy?.Style})");
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(editor).Handle)), folder, "ui-editor-decorated.png");
+
+        // The Settings button, and toolbar changes from Settings reaching the open editor
+        await InputDriver.ClickAsync(Center(editor.SettingsButton));
+        check.Expect(host.SettingsRequests == 1, "the editor's Settings button opens Settings");
+        host.Apply(host.Settings with { HiddenTools = EditorToolSet.Of(EditorTool.Highlighter, EditorTool.Spotlight) });
+        await Task.Delay(200);
+        var shown = ToolTags(editor);
+        check.Expect(!shown.Contains("Highlighter") && !shown.Contains("Spotlight") && shown.Contains("Stamp"), $"hidden tools leave the open editor's toolbar (shows {string.Join(", ", shown)})");
+        await InputDriver.KeysAsync((byte)'H');
+        check.Expect(editor.ToolStrip.Children.OfType<RadioButton>().First(b => b.Tag as string == "Text").IsChecked == true, "a hidden tool's shortcut does nothing");
+        host.Apply(host.Settings with { HiddenTools = EditorToolSet.Empty });
+        await Task.Delay(200);
+        check.Expect(ToolTags(editor).Contains("Highlighter"), "showing tools again puts them back");
 
         // Select, move, delete
         await UseTool("Select");
@@ -275,6 +456,7 @@ internal static class UiFlowTests
         check.Expect(editor.ZoomText.Text != zoomBefore, $"Ctrl+= zooms in ({zoomBefore} → {editor.ZoomText.Text})");
         await InputDriver.KeysAsync(InputDriver.Control, (byte)'0');
         await InputDriver.KeysAsync(InputDriver.Control, (byte)'C');
+        await WaitUntil(Clipboard.ContainsImage, TimeSpan.FromSeconds(5)); // copying runs behind the loading card
         var copied = Clipboard.ContainsImage() ? Clipboard.GetImage() : null;
         check.Expect(copied is { PixelWidth: 600, PixelHeight: 400 }, $"Ctrl+C copies the 600×400 image (got {copied?.PixelWidth}×{copied?.PixelHeight})");
 
@@ -306,7 +488,7 @@ internal static class UiFlowTests
         editor.Close();
         await Task.Delay(400);
         check.Expect(!editor.IsVisible, "editor closes without a prompt once saved");
-        return check.Result("pen (with color option), highlighter, arrow, shape, text, steps, blur, redact, select/move/delete, eraser, undo/redo, zoom, copy, crop and PDF quick-save.");
+        return check.Result("pen (with color option), highlighter, arrow, shape, text, steps, blur, redact, stickers, spotlight, text font and style, Settings button, live toolbar changes, select/move/delete, eraser, undo/redo, zoom, copy, crop and PDF quick-save.");
     }
 
     public static async Task<(bool Passed, string Details)> SettingsAsync(string folder)
@@ -315,27 +497,158 @@ internal static class UiFlowTests
         var host = new TestSettingsHost();
         var window = new SettingsWindow(host) { Topmost = true };
         window.Show();
-        window.Activate();
         await Task.Delay(800);
-        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(window).Handle)), folder, "ui-settings.png");
+        if (!await FocusAsync(window))
+        {
+            window.Close();
+            return (false, "Settings could not get the keyboard focus, so no input was sent.");
+        }
+        check.Expect(!HasTaskbarButton(window), "Settings has no taskbar button");
+        SaveWindow(window, folder, "ui-settings-general.png");
 
+        // General
+        await InputDriver.ClickAsync(Center(window.StartWithWindows));
+        await InputDriver.ClickAsync(Center(window.TrayStartsCapture));
+
+        // Capture
+        await InputDriver.ClickAsync(Center(window.NavCapture));
+        check.Expect(window.PageCapture.IsVisible && !window.PageGeneral.IsVisible, "the page list switches pages");
         await InputDriver.ClickAsync(Center(window.HotkeyButton));
         check.Expect(host.Suspensions == 1, "recording a shortcut pauses the global hotkey");
         await InputDriver.KeysAsync(InputDriver.Control, InputDriver.Shift, InputDriver.F9);
         check.Expect(window.HotkeyButton.Content as string == "Ctrl + Shift + F9", $"recorder captures Ctrl + Shift + F9 (shows '{window.HotkeyButton.Content}')");
-        await InputDriver.ClickAsync(Center(window.StartWithWindows));
-        await InputDriver.ClickAsync(Center(window.FormatJpeg));
         window.BlurSlider.Value = 12;
-        await InputDriver.ClickAsync(Center(Descendants<Button>(window).First(b => b.Content as string == "Save")));
+        SaveWindow(window, folder, "ui-settings-capture.png");
+
+        // Saving
+        await InputDriver.ClickAsync(Center(window.NavSaving));
+        await InputDriver.ClickAsync(Center(window.FormatJpeg));
+        SaveWindow(window, folder, "ui-settings-saving.png");
+
+        // Editor & tools
+        await InputDriver.ClickAsync(Center(window.NavTools));
+        if (window.ToolToggle(EditorTool.Crop) is { } cropToggle)
+        {
+            await InputDriver.ClickAsync(Center(cropToggle));
+        }
+
+        var fonts = Descendants<ComboBox>(window.FontHost).FirstOrDefault();
+        var georgia = fonts?.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == "Georgia");
+        if (fonts is not null && georgia is not null)
+        {
+            fonts.SelectedItem = georgia;
+        }
+
+        window.StyleShadow.BringIntoView(); // the default-style card is below the fold
+        await Task.Delay(300);
+        await InputDriver.ClickAsync(Center(window.StyleShadow));
+        var preview = window.TextPreview.Annotation as TextAnnotation;
+        check.Expect(preview is { FontFamily: "Georgia", Style: TextStyle.Shadow }, $"the preview follows the chosen font and style (shows {preview?.FontFamily}, {preview?.Style})");
+        SaveWindow(window, folder, "ui-settings-tools.png");
+        await InputDriver.ClickAsync(Center(window.SaveButton));
 
         var applied = host.Applied;
         check.Expect(applied?.Hotkey == new HotkeyGesture(HotkeyModifiers.Control | HotkeyModifiers.Shift, InputDriver.F9), "the new shortcut is saved");
         check.Expect(applied?.LaunchAtStartup == true, "Start with Windows toggles on");
+        check.Expect(applied?.TrayClick == TrayClickAction.Capture, "the tray icon click action is saved");
         check.Expect(applied?.DefaultFormat == ExportFormat.Jpeg, "default format changes to JPEG");
         check.Expect(applied?.BlurStrength == 12, "blur strength is saved");
+        check.Expect(applied?.HiddenTools == EditorToolSet.Of(EditorTool.Crop), $"switching Crop off hides it (saved: {applied?.HiddenTools})");
+        check.Expect(applied is { TextFont: "Georgia", TextStyle: TextStyle.Shadow }, "the default font and text style are saved");
         check.Expect(!window.IsVisible, "Save closes the window");
-        return check.Result("shortcut recorder, toggles, format choice, sliders and Save.");
+
+        // Restore defaults
+        var customized = new TestSettingsHost(new AppSettings
+        {
+            HiddenTools = EditorToolSet.Of(EditorTool.Pen, EditorTool.Blur),
+            TextStyle = TextStyle.Label,
+            TrayClick = TrayClickAction.Capture,
+            BlurStrength = 20,
+            SaveFolder = folder,
+        });
+        var again = new SettingsWindow(customized) { Topmost = true };
+        again.Show();
+        again.Activate();
+        await Task.Delay(600);
+        await InputDriver.ClickAsync(Center(Descendants<Button>(again).First(b => b.Content as string == "Restore defaults")));
+        await InputDriver.ClickAsync(Center(again.SaveButton));
+        var defaults = new AppSettings();
+        check.Expect(
+            customized.Applied is { } restored && restored.HiddenTools.IsEmpty && restored.TextStyle == defaults.TextStyle
+                && restored.TrayClick == defaults.TrayClick && restored.BlurStrength == defaults.BlurStrength && restored.SaveFolder.Length == 0,
+            "Restore defaults puts every option back");
+        return check.Result("pages, tray click action, shortcut recorder, toggles, format, tool visibility, font and text style with live preview, Save and Restore defaults.");
     }
+
+    /// <summary>The real app host: tray click, no taskbar buttons, minimize to the tray, the editor's Settings button.</summary>
+    public static async Task<(bool Passed, string Details)> TrayAsync(string folder)
+    {
+        var check = new Checklist();
+        var store = new SettingsStore(Path.Combine(folder, "tray-test-settings"));
+        store.Save(new AppSettings { ShowWelcome = false, ShowNotifications = false, SaveFolder = folder });
+        using var host = new AppHost(store); // adds a second tray icon until disposed; the hotkey is not registered
+
+        host.OnTrayClicked();
+        await Task.Delay(700);
+        var settings = host.SettingsWindow;
+        check.Expect(settings is { IsVisible: true }, "with no editor open, clicking the tray icon opens Settings");
+        check.Expect(settings is not null && !HasTaskbarButton(settings), "Settings has no taskbar button");
+        settings?.Close();
+        await Task.Delay(300);
+
+        var editor = host.OpenEditor(SampleImage(500, 320), new PixelRect(120, 120, 500, 320));
+        await Task.Delay(1000);
+        check.Expect(!HasTaskbarButton(editor), "the editor has no taskbar button");
+        await InputDriver.ClickAsync(Center(editor.MinimizeButton));
+        await Task.Delay(500);
+        check.Expect(!editor.IsVisible && host.Editors.Contains(editor), "minimize hides the editor in the notification area and keeps it open");
+
+        host.OnTrayClicked();
+        await Task.Delay(700);
+        check.Expect(editor.IsVisible, "clicking the tray icon brings the editor back");
+        check.Expect(host.SettingsWindow is null, "while an editor is open, the click shows the editor instead of Settings");
+
+        await InputDriver.ClickAsync(Center(editor.SettingsButton));
+        await Task.Delay(700);
+        check.Expect(host.SettingsWindow is { IsVisible: true }, "the editor's Settings button opens Settings");
+        if (host.SettingsWindow is { } fromEditor)
+        {
+            SaveWindow(fromEditor, folder, "ui-tray-settings-from-editor.png");
+        }
+
+        host.SettingsWindow?.Close();
+        editor.DiscardAndClose();
+        await Task.Delay(400);
+        check.Expect(host.Editors.Count == 0, "a closed editor leaves the tray menu");
+        return check.Result("tray click opens Settings, no taskbar buttons, minimize to tray, tray click restores the editor, editor's Settings button.");
+    }
+
+    /// <summary>Gives a test window the keyboard focus; tests only send keys when this succeeds, so keys never reach other apps.</summary>
+    private static async Task<bool> FocusAsync(Window window)
+    {
+        window.Activate();
+        await Task.Delay(200);
+        return window.IsActive || await BrowserFixture.BringToFrontAsync(new WindowInteropHelper(window).Handle);
+    }
+
+    /// <summary>Whether Windows gives the window a taskbar button (unowned, not a tool window, or an app window).</summary>
+    private static bool HasTaskbarButton(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
+        bool owned = NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero;
+        bool toolWindow = (style & NativeMethods.WS_EX_TOOLWINDOW) != 0;
+        bool appWindow = (style & NativeMethods.WS_EX_APPWINDOW) != 0;
+        return appWindow || (!owned && !toolWindow);
+    }
+
+    private static List<string> ToolTags(EditorWindow editor) =>
+        editor.ToolStrip.Children.OfType<RadioButton>().Select(b => b.Tag as string ?? string.Empty).ToList();
+
+    private static int Brightness(int argb) => ((argb >> 16) & 0xFF) + ((argb >> 8) & 0xFF) + (argb & 0xFF);
+
+    private static void SaveWindow(Window window, string folder, string name) =>
+        Save(ScreenCapture.Capture(WindowLocator.GetVisibleBounds(new WindowInteropHelper(window).Handle)), folder, name);
 
     private static IEnumerable<CaptureOverlayWindow> Overlays() => Application.Current.Windows.OfType<CaptureOverlayWindow>();
 

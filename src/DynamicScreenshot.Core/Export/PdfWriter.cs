@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DynamicScreenshot.Core.Imaging;
+using DynamicScreenshot.Core.Text;
 
 namespace DynamicScreenshot.Core.Export;
 
@@ -49,22 +50,26 @@ public sealed record PdfImagePage(PdfPagePlan Plan, Func<PdfRgbImage> LoadImage)
 
 public sealed record PdfDocumentInfo(string Title, string Producer, DateTimeOffset Created);
 
-/// <summary>Minimal, dependency-free PDF 1.7 writer for image-only documents (lossless Flate + PNG predictors).</summary>
+/// <summary>
+/// Minimal, dependency-free PDF 1.7 writer for screenshot documents (lossless Flate + PNG predictors), with an
+/// optional invisible text layer that makes recognized text selectable and searchable.
+/// </summary>
 public static class PdfWriter
 {
-    /// <summary>Plans the layout for a screenshot and writes the PDF.</summary>
-    public static int WriteImage(Stream output, PixelBuffer image, PdfExportOptions options, PdfDocumentInfo info)
+    /// <summary>Plans the layout for a screenshot and writes the PDF (with <paramref name="text"/> as selectable text).</summary>
+    public static int WriteImage(Stream output, PixelBuffer image, PdfExportOptions options, PdfDocumentInfo info, RecognizedText? text = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         var plans = PdfLayoutPlanner.Plan(image.Width, image.Height, options);
         var pages = plans
             .Select(plan => new PdfImagePage(plan, () => PdfRgbImage.FromPixels(image.Crop(plan.Source))))
             .ToList();
-        Write(output, pages, info);
+        var layer = text is { IsEmpty: false } ? PdfTextLayer.Build(text, plans) : null;
+        Write(output, pages, info, layer);
         return pages.Count;
     }
 
-    public static void Write(Stream output, IReadOnlyList<PdfImagePage> pages, PdfDocumentInfo info)
+    public static void Write(Stream output, IReadOnlyList<PdfImagePage> pages, PdfDocumentInfo info, PdfTextLayer? textLayer = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(pages);
@@ -79,8 +84,20 @@ public static class PdfWriter
             throw new ArgumentException("At least one page is required.", nameof(pages));
         }
 
+        if (textLayer is not null && textLayer.PageCount != pages.Count)
+        {
+            throw new ArgumentException("The text layer was built for a different number of pages.", nameof(textLayer));
+        }
+
+        // Objects: 1 catalog, 2 page tree, 3 info, then 3 per page (page, image, content), then the text layer:
+        // one shared empty glyph, and a font plus its ToUnicode map per font.
+        int fonts = textLayer?.FontCount ?? 0;
+        int glyphObject = 4 + (pages.Count * 3);
+        int objectCount = fonts == 0 ? 3 + (pages.Count * 3) : glyphObject + (2 * fonts);
+        string fontResources = fonts == 0
+            ? string.Empty
+            : " /Font << " + string.Join(" ", Enumerable.Range(0, fonts).Select(f => Invariant($"/{PdfTextLayer.FontName(f)} {FontObject(glyphObject, f)} 0 R"))) + " >>";
         var writer = new CountingWriter(output);
-        int objectCount = 3 + (pages.Count * 3);
         var offsets = new long[objectCount + 1];
 
         writer.Ascii("%PDF-1.7\n");
@@ -98,7 +115,12 @@ public static class PdfWriter
 
         for (int i = 0; i < pages.Count; i++)
         {
-            WritePage(writer, pages[i], PageObject(i), offsets);
+            WritePage(writer, pages[i], PageObject(i), offsets, fontResources, textLayer?.PageContent(i));
+        }
+
+        if (textLayer is not null && fonts > 0)
+        {
+            WriteFonts(writer, textLayer, glyphObject, offsets);
         }
 
         long xrefPosition = writer.Position;
@@ -115,7 +137,7 @@ public static class PdfWriter
         output.Flush();
     }
 
-    private static void WritePage(CountingWriter writer, PdfImagePage page, int pageObject, long[] offsets)
+    private static void WritePage(CountingWriter writer, PdfImagePage page, int pageObject, long[] offsets, string fontResources, string? textContent)
     {
         var plan = page.Plan;
         int imageObject = pageObject + 1;
@@ -124,7 +146,7 @@ public static class PdfWriter
         offsets[pageObject] = writer.Position;
         writer.Ascii(
             Invariant($"{pageObject} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Num(plan.PageWidth)} {Num(plan.PageHeight)}] ") +
-            Invariant($"/Resources << /XObject << /Im0 {imageObject} 0 R >> >> /Contents {contentObject} 0 R >>\nendobj\n"));
+            Invariant($"/Resources << /XObject << /Im0 {imageObject} 0 R >>{fontResources} >> /Contents {contentObject} 0 R >>\nendobj\n"));
 
         var image = page.LoadImage() ?? throw new InvalidOperationException("A page image loader returned null.");
         if (image.Width != plan.Source.Width || image.Height != plan.Source.Height)
@@ -142,11 +164,34 @@ public static class PdfWriter
         writer.Ascii("\nendstream\nendobj\n");
 
         string content = Invariant($"q {Num(plan.ImageWidth)} 0 0 {Num(plan.ImageHeight)} {Num(plan.ImageX)} {Num(plan.ImageY)} cm /Im0 Do Q");
+        if (!string.IsNullOrEmpty(textContent))
+        {
+            content += "\n" + textContent; // invisible text, drawn over the picture
+        }
+
         offsets[contentObject] = writer.Position;
         writer.Ascii(Invariant($"{contentObject} 0 obj\n<< /Length {content.Length} >>\nstream\n{content}\nendstream\nendobj\n"));
     }
 
+    private static void WriteFonts(CountingWriter writer, PdfTextLayer layer, int glyphObject, long[] offsets)
+    {
+        offsets[glyphObject] = writer.Position;
+        writer.Ascii(Invariant($"{glyphObject} 0 obj\n<< /Length {PdfTextLayer.GlyphProcedure.Length} >>\nstream\n{PdfTextLayer.GlyphProcedure}\nendstream\nendobj\n"));
+        for (int font = 0; font < layer.FontCount; font++)
+        {
+            int fontObject = FontObject(glyphObject, font);
+            int mapObject = fontObject + 1;
+            offsets[fontObject] = writer.Position;
+            writer.Ascii(Invariant($"{fontObject} 0 obj\n{layer.FontDictionary(font, glyphObject, mapObject)}\nendobj\n"));
+            string cmap = layer.ToUnicodeCMap(font);
+            offsets[mapObject] = writer.Position;
+            writer.Ascii(Invariant($"{mapObject} 0 obj\n<< /Length {cmap.Length} >>\nstream\n{cmap}\nendstream\nendobj\n"));
+        }
+    }
+
     private static int PageObject(int index) => 4 + (index * 3);
+
+    private static int FontObject(int glyphObject, int font) => glyphObject + 1 + (2 * font);
 
     private static string Num(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 

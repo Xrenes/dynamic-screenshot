@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Export;
@@ -39,8 +40,11 @@ internal static class BrowserFixture
         </script></body></html>
         """;
 
-    /// <summary>The same page, captured the way a user does it: through the real capture overlay.</summary>
-    public static async Task<(bool Passed, string Details)> RunThroughOverlayAsync(string folder, Func<PixelRect, Task<(bool Passed, string Details)>> captureThroughOverlay)
+    /// <summary>
+    /// The same page, captured the way a user does it: through the real capture overlay. The test gets the page area
+    /// and the Edge window (to bring it back to the front between captures).
+    /// </summary>
+    public static async Task<(bool Passed, string Details)> RunThroughOverlayAsync(string folder, string profileName, Func<PixelRect, IntPtr, Task<(bool Passed, string Details)>> captureThroughOverlay)
     {
         string? edge = FindEdge();
         if (edge is null)
@@ -49,7 +53,7 @@ internal static class BrowserFixture
         }
 
         string page = Path.Combine(folder, "fixture.html");
-        string profile = Path.Combine(folder, "edge-profile-overlay");
+        string profile = Path.Combine(folder, profileName);
         await File.WriteAllTextAsync(page, Page);
         using var process = StartEdge(edge, profile, page);
         try
@@ -60,15 +64,47 @@ internal static class BrowserFixture
                 return (false, "The Edge window did not appear within 30 seconds.");
             }
 
-            NativeMethods.SetForegroundWindow(window);
-            await Task.Delay(2500);
+            await Task.Delay(2500); // let Edge finish setting up its window and load the page
+            await BringToFrontAsync(window); // always on top, so the capture sees this page, never the user's windows
+            if (!await WaitForPageAsync(window))
+            {
+                return (false, "The test page was not drawn within 15 seconds.");
+            }
+
             var bounds = WindowLocator.GetVisibleBounds(window);
-            return await captureThroughOverlay(PixelRect.FromEdges(bounds.X + 8, bounds.Y + 130, bounds.Right - 8, bounds.Bottom - 8));
+            return await captureThroughOverlay(PageArea(bounds), window);
         }
         finally
         {
             Close(process, profile);
         }
+    }
+
+    /// <summary>
+    /// Puts the test window above every other window (so screen captures see it, never the user's own windows)
+    /// and gives it the keyboard focus. Returns false when Windows refused the focus.
+    /// </summary>
+    internal static async Task<bool> BringToFrontAsync(IntPtr window)
+    {
+        NativeMethods.SetWindowPos(window, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE);
+        uint foregroundThread = NativeMethods.GetWindowThreadProcessId(NativeMethods.GetForegroundWindow(), out _);
+        uint thisThread = NativeMethods.GetCurrentThreadId();
+        bool attached = foregroundThread != 0 && foregroundThread != thisThread && NativeMethods.AttachThreadInput(thisThread, foregroundThread, true);
+        try
+        {
+            NativeMethods.BringWindowToTop(window);
+            NativeMethods.SetForegroundWindow(window);
+        }
+        finally
+        {
+            if (attached)
+            {
+                NativeMethods.AttachThreadInput(thisThread, foregroundThread, false);
+            }
+        }
+
+        await Task.Delay(400);
+        return NativeMethods.GetForegroundWindow() == window;
     }
 
     private static Process StartEdge(string edge, string profile, string page)
@@ -119,8 +155,12 @@ internal static class BrowserFixture
                 return (false, "The Edge window did not appear within 30 seconds.");
             }
 
-            NativeMethods.SetForegroundWindow(window);
-            await Task.Delay(2500); // let the page render
+            await Task.Delay(2500); // let Edge finish setting up its window and load the page
+            await BringToFrontAsync(window); // always on top, so the capture sees this page, never the user's windows
+            if (!await WaitForPageAsync(window))
+            {
+                return (false, "The test page was not drawn within 15 seconds.");
+            }
 
             var bounds = WindowLocator.GetVisibleBounds(window);
             var content = WindowLocator.Snapshot()
@@ -137,7 +177,7 @@ internal static class BrowserFixture
             }
             else
             {
-                area = PixelRect.FromEdges(bounds.X + 8, bounds.Y + 130, bounds.Right - 8, bounds.Bottom - 8);
+                area = PageArea(bounds);
                 target = window;
                 how = "estimated page area (no page panel found)";
             }
@@ -158,6 +198,53 @@ internal static class BrowserFixture
         {
             Close(process, profile);
         }
+    }
+
+    /// <summary>The page part of the Edge window (below the tabs and address bar).</summary>
+    private static PixelRect PageArea(PixelRect window) => PixelRect.FromEdges(window.X + 8, window.Y + 130, window.Right - 8, window.Bottom - 8);
+
+    /// <summary>
+    /// Waits until the page is really drawn: Edge may show its window (with the page title) a while before it paints
+    /// the page, and a capture of that blank window can't be checked. The page's row markers on screen prove it.
+    /// </summary>
+    private static async Task<bool> WaitForPageAsync(IntPtr window)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            var area = PageArea(WindowLocator.GetVisibleBounds(window));
+            if (area.Width > 0 && area.Height > 0 && ShowsMarkers(ScreenCapture.Capture(area)))
+            {
+                await Task.Delay(400); // let it settle
+                return true;
+            }
+
+            await Task.Delay(250);
+        }
+
+        var bounds = WindowLocator.GetVisibleBounds(window);
+        var last = PageArea(bounds);
+        string samples = last.Width > 0 && last.Height > 0
+            ? string.Join(" ", Enumerable.Range(0, 8).Select(i => ScreenCapture.Capture(last).GetPixel(30, Math.Min(last.Height - 1, i * 60)).ToString("X6", CultureInfo.InvariantCulture)))
+            : "(no area)";
+        Log.Warn($"Test page not drawn: window 0x{window:X} visible={NativeMethods.IsWindowVisible(window)} '{WindowLocator.GetTitle(window)}' {WindowLocator.GetClassName(window)} at {bounds}; column samples {samples}.");
+        return false;
+    }
+
+    private static bool ShowsMarkers(PixelBuffer image)
+    {
+        for (int y = 0; y < image.Height; y += 4)
+        {
+            for (int x = 0; x < Math.Min(image.Width, 120); x += 2)
+            {
+                if (ScrollFixtureWindow.TryDecodeMarker(image.GetPixel(x, y), out _))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static string? FindEdge() => new[]

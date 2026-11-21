@@ -48,14 +48,23 @@
                     <Button Style="{StaticResource IconButton}" Click="OnCopy" ToolTip="Copy image (Ctrl+C)">
                         <controls:IconGlyph Data="{StaticResource Icon.Copy}"/>
                     </Button>
-                    <Button Style="{StaticResource AccentButton}" Click="OnExport" Margin="8,0,10,0" VerticalAlignment="Center"
+                    <Button x:Name="CopyTextButton" Style="{StaticResource IconButton}" Click="OnCopyText"
+                            ToolTip="Copy the text in this screenshot (Ctrl+Shift+C)" AutomationProperties.Name="Copy text">
+                        <controls:IconGlyph Data="{StaticResource Icon.TextScan}"/>
+                    </Button>
+                    <Button Style="{StaticResource AccentButton}" Click="OnExport" Margin="8,0,6,0" VerticalAlignment="Center"
                             ToolTip="Save as PNG, JPEG or PDF (Ctrl+S)">
                         <StackPanel Orientation="Horizontal">
                             <controls:IconGlyph Data="{StaticResource Icon.Save}" IconSize="16" StrokeWidth="2.3" VerticalAlignment="Center"/>
                             <TextBlock Text="Export" Margin="6,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize">
+                    <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Click="OnSettingsClick" Margin="0,0,6,0"
+                            ToolTip="Settings: tools, fonts, default style, save folder"
+                            AutomationProperties.Name="Settings">
+                        <controls:IconGlyph Data="{StaticResource Icon.Settings}"/>
+                    </Button>
+                    <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize to the notification area">
                         <controls:IconGlyph Data="{StaticResource Icon.Minimize}" IconSize="16"/>
                     </Button>
                     <Button Style="{StaticResource CaptionButton}" Click="OnMaximize">
@@ -74,43 +83,10 @@
                     <ColumnDefinition/>
                 </Grid.ColumnDefinitions>
                 <Border Background="{StaticResource Brush.Surface}" BorderBrush="{StaticResource Brush.Border}" BorderThickness="0,1,1,0">
-                    <StackPanel x:Name="ToolStrip" Margin="0,8" HorizontalAlignment="Center">
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Select" ToolTip="Select and move  (V)" Click="OnToolButtonClick" IsChecked="True">
-                            <controls:IconGlyph Data="{StaticResource Icon.Select}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Crop" ToolTip="Crop  (C)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Crop}"/>
-                        </RadioButton>
-                        <Rectangle Style="{StaticResource ToolDivider}"/>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Pen" ToolTip="Pen  (P)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Pen}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Highlighter" ToolTip="Highlighter  (H)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Highlighter}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Arrow" ToolTip="Arrow  (A)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Arrow}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Shape" ToolTip="Rectangle, ellipse or line  (R)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Shape}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Text" ToolTip="Text  (T)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Text}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Step" ToolTip="Numbered step  (N)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Step}"/>
-                        </RadioButton>
-                        <Rectangle Style="{StaticResource ToolDivider}"/>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Blur" ToolTip="Blur or pixelate  (B)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Blur}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Redact" ToolTip="Redact  (D)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Redact}"/>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource ToolButton}" Tag="Eraser" ToolTip="Eraser  (E)" Click="OnToolButtonClick">
-                            <controls:IconGlyph Data="{StaticResource Icon.Eraser}"/>
-                        </RadioButton>
-                    </StackPanel>
+                    <!-- Built from Settings (tools can be hidden); scrolls with the wheel when the window is short. -->
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel x:Name="ToolStrip" Margin="0,8" HorizontalAlignment="Center"/>
+                    </ScrollViewer>
                 </Border>
 
                 <ScrollViewer x:Name="Scroller" Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
@@ -179,6 +155,24 @@
                         <editor:ExportPanel x:Name="ExportSheet" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                 </ScrollViewer>
+            </Grid>
+
+            <!-- Loading card for long jobs (saving, copying, reading text, opening big captures). It fades in after a
+                 moment, so quick jobs never flash it, and it blocks editing while it's up. -->
+            <Grid x:Name="BusyOverlay" Grid.RowSpan="3" Background="#990A0B0E" Visibility="Collapsed" Opacity="0">
+                <Border Style="{StaticResource DialogCard}" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="300">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:Spinner Width="30" Height="30" VerticalAlignment="Center"/>
+                        <StackPanel Margin="16,0,0,0" VerticalAlignment="Center" Width="230">
+                            <TextBlock x:Name="BusyTitle" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock x:Name="BusyDetail" Style="{StaticResource HintText}" Margin="0,3,0,0"/>
+                            <Grid x:Name="BusyBar" Height="4" Margin="0,9,0,2" Visibility="Collapsed">
+                                <Border Background="{StaticResource Brush.Track}" CornerRadius="2"/>
+                                <Border x:Name="BusyFill" Background="{StaticResource Brush.Accent}" CornerRadius="2" HorizontalAlignment="Left" Width="0"/>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- Tool options flyout (opens beside the active tool icon) -->

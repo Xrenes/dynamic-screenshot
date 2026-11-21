@@ -108,29 +108,45 @@ internal sealed class ScrollFixtureWindow : Window
         return VerifyMarkerLine(line, scale);
     }
 
+    /// <summary>
+    /// For a capture that stopped part-way: the rows found must be 0, 1, 2… in order, each once, with exact spacing.
+    /// With <paramref name="fromTop"/> false (a page that may not have been exactly at its top) the rows may start
+    /// anywhere, and a first row cut by the edge is skipped. Returns how many rows were captured.
+    /// </summary>
+    public static (bool Passed, int Rows, string Details) VerifyPartial(PixelBuffer image, double scale, bool horizontal, bool fromTop = true)
+    {
+        int offset = (int)Math.Round((MarkerInset + (MarkerSize / 2.0)) * scale);
+        int[] line = horizontal
+            ? Enumerable.Range(0, image.Width).Select(x => image.GetPixel(x, offset)).ToArray()
+            : Enumerable.Range(0, image.Height).Select(y => image.GetPixel(offset, y)).ToArray();
+        var runs = MarkerRuns(line);
+        if (!fromTop && runs.Count > 0 && runs[0].Length < (int)Math.Round(MarkerSize * scale) - 1)
+        {
+            runs.RemoveAt(0);
+        }
+
+        int first = fromTop || runs.Count == 0 ? 0 : runs[0].Index;
+        int pitch = (int)Math.Round(RowHeight * scale);
+        for (int i = 0; i < runs.Count; i++)
+        {
+            if (runs[i].Index != first + i)
+            {
+                return (false, runs.Count, $"marker #{i} is row {runs[i].Index} (expected {first + i}).");
+            }
+
+            if (i > 0 && Math.Abs(runs[i].Start - runs[i - 1].Start - pitch) > 1)
+            {
+                return (false, runs.Count, $"spacing before row {first + i} is {runs[i].Start - runs[i - 1].Start} px (expected {pitch}).");
+            }
+        }
+
+        return (runs.Count > 0, runs.Count, $"Rows {first}–{first + runs.Count - 1} captured once each, in order, with pixel-exact spacing.");
+    }
+
     /// <summary>Checks that markers 0..Rows-1 appear once each, in order, with exact size and spacing.</summary>
     public static (bool Passed, string Details) VerifyMarkerLine(int[] line, double scale)
     {
-        var runs = new List<(int Index, int Start, int Length)>();
-        int current = -1;
-        int start = 0;
-        for (int i = 0; i <= line.Length; i++)
-        {
-            int value = i < line.Length && TryDecodeMarker(line[i], out int index) ? index : -1;
-            if (value == current)
-            {
-                continue;
-            }
-
-            if (current >= 0)
-            {
-                runs.Add((current, start, i - start));
-            }
-
-            current = value;
-            start = i;
-        }
-
+        var runs = MarkerRuns(line);
         var problems = new List<string>();
         if (runs.Count != Rows)
         {
@@ -164,6 +180,32 @@ internal sealed class ScrollFixtureWindow : Window
         return problems.Count == 0
             ? (true, $"All {Rows} rows captured exactly once, in order, with pixel-exact spacing.")
             : (false, string.Join("; ", problems) + ".");
+    }
+
+    /// <summary>Consecutive stretches of one marker color along a line of pixels.</summary>
+    private static List<(int Index, int Start, int Length)> MarkerRuns(int[] line)
+    {
+        var runs = new List<(int Index, int Start, int Length)>();
+        int current = -1;
+        int start = 0;
+        for (int i = 0; i <= line.Length; i++)
+        {
+            int value = i < line.Length && TryDecodeMarker(line[i], out int index) ? index : -1;
+            if (value == current)
+            {
+                continue;
+            }
+
+            if (current >= 0)
+            {
+                runs.Add((current, start, i - start));
+            }
+
+            current = value;
+            start = i;
+        }
+
+        return runs;
     }
 
     public static bool TryDecodeMarker(int pixel, out int index)

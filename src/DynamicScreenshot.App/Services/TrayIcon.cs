@@ -4,16 +4,26 @@ using WinForms = System.Windows.Forms;
 
 namespace DynamicScreenshot.App.Services;
 
-/// <summary>The notification-area icon, its dark context menu and balloon notifications.</summary>
+/// <summary>A window the tray menu can bring back (an open editor).</summary>
+internal sealed record TrayMenuEntry(string Text, Action Open);
+
+/// <summary>
+/// The notification-area icon (the app's only presence outside its windows), its dark context menu and
+/// balloon notifications. A left-click raises <see cref="Clicked"/>; the owner decides what it does.
+/// </summary>
 internal sealed class TrayIcon : IDisposable
 {
     private readonly WinForms.NotifyIcon _icon;
     private readonly WinForms.ContextMenuStrip _menu;
     private readonly WinForms.ToolStripMenuItem _captureItem;
+    private readonly WinForms.ToolStripSeparator _windowsSeparator = new();
+    private readonly List<WinForms.ToolStripItem> _windowItems = [];
+    private readonly Func<IReadOnlyList<TrayMenuEntry>> _windowEntries;
     private Action? _balloonAction;
 
-    public TrayIcon()
+    public TrayIcon(Func<IReadOnlyList<TrayMenuEntry>> windowEntries)
     {
+        _windowEntries = windowEntries ?? throw new ArgumentNullException(nameof(windowEntries));
         var font = new Drawing.Font("Segoe UI", 9.5f);
         _menu = new WinForms.ContextMenuStrip
         {
@@ -27,10 +37,13 @@ internal sealed class TrayIcon : IDisposable
 
         _captureItem = AddItem("Capture area", (_, _) => CaptureRequested?.Invoke(this, EventArgs.Empty));
         _captureItem.Font = new Drawing.Font(font, Drawing.FontStyle.Bold);
-        AddItem("Open screenshots folder", (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
         AddItem("Settings…", (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
+        AddItem("Open screenshots folder", (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
+        _menu.Items.Add(_windowsSeparator); // open editors are listed after this separator
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         AddItem("Exit", (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
+        _menu.Opening += (_, _) => RefreshWindowItems();
+        RefreshWindowItems();
 
         _icon = new WinForms.NotifyIcon
         {
@@ -43,7 +56,7 @@ internal sealed class TrayIcon : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left)
             {
-                CaptureRequested?.Invoke(this, EventArgs.Empty);
+                Clicked?.Invoke(this, EventArgs.Empty);
             }
         };
         _icon.BalloonTipClicked += (_, _) =>
@@ -53,6 +66,9 @@ internal sealed class TrayIcon : IDisposable
             action?.Invoke();
         };
     }
+
+    /// <summary>Left-click on the icon.</summary>
+    public event EventHandler? Clicked;
 
     public event EventHandler? CaptureRequested;
 
@@ -79,6 +95,27 @@ internal sealed class TrayIcon : IDisposable
         _icon.Visible = false;
         _icon.Dispose();
         _menu.Dispose();
+    }
+
+    /// <summary>Lists the open editors (the menu is the way back to an editor hidden in the tray).</summary>
+    private void RefreshWindowItems()
+    {
+        foreach (var item in _windowItems)
+        {
+            _menu.Items.Remove(item);
+            item.Dispose();
+        }
+
+        _windowItems.Clear();
+        var entries = _windowEntries();
+        _windowsSeparator.Available = entries.Count > 0;
+        int index = _menu.Items.IndexOf(_windowsSeparator) + 1;
+        foreach (var entry in entries)
+        {
+            var item = new WinForms.ToolStripMenuItem(entry.Text, null, (_, _) => entry.Open()) { Padding = new WinForms.Padding(4, 3, 4, 3) };
+            _menu.Items.Insert(index++, item);
+            _windowItems.Add(item);
+        }
     }
 
     private WinForms.ToolStripMenuItem AddItem(string text, EventHandler onClick)

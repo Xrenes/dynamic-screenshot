@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Export;
 
 namespace DynamicScreenshot.Core.Settings;
@@ -32,10 +33,18 @@ public static class SettingsSerializer
             PdfLayout = normalized.PdfLayout.ToString(),
             PdfPaper = normalized.PdfPaper.ToString(),
             PdfOrientation = normalized.PdfOrientation.ToString(),
+            PdfSelectableText = normalized.PdfSelectableText,
             LaunchAtStartup = normalized.LaunchAtStartup,
             ShowNotifications = normalized.ShowNotifications,
             CopyToClipboardOnCapture = normalized.CopyToClipboardOnCapture,
             ShowWelcome = normalized.ShowWelcome,
+            TrayClick = normalized.TrayClick.ToString(),
+            ShowEditorInTaskbar = normalized.ShowEditorInTaskbar,
+            HiddenTools = normalized.HiddenTools.Tools.Select(tool => tool.ToString()).ToArray(),
+            AnnotationColor = normalized.AnnotationColor.ToString(),
+            TextFont = normalized.TextFont,
+            TextSize = normalized.TextSize,
+            TextStyle = normalized.TextStyle.ToString(),
         };
         return JsonSerializer.Serialize(document, Options);
     }
@@ -76,10 +85,18 @@ public static class SettingsSerializer
             PdfLayout = ParseEnum(document.PdfLayout, defaults.PdfLayout),
             PdfPaper = ParseEnum(document.PdfPaper, defaults.PdfPaper),
             PdfOrientation = ParseEnum(document.PdfOrientation, defaults.PdfOrientation),
+            PdfSelectableText = document.PdfSelectableText ?? defaults.PdfSelectableText,
             LaunchAtStartup = document.LaunchAtStartup ?? defaults.LaunchAtStartup,
             ShowNotifications = document.ShowNotifications ?? defaults.ShowNotifications,
             CopyToClipboardOnCapture = document.CopyToClipboardOnCapture ?? defaults.CopyToClipboardOnCapture,
             ShowWelcome = document.ShowWelcome ?? defaults.ShowWelcome,
+            TrayClick = ParseEnum(document.TrayClick, defaults.TrayClick),
+            ShowEditorInTaskbar = document.ShowEditorInTaskbar ?? defaults.ShowEditorInTaskbar,
+            HiddenTools = document.HiddenTools is null ? defaults.HiddenTools : EditorToolSet.FromNames(document.HiddenTools),
+            AnnotationColor = ArgbColor.TryParse(document.AnnotationColor, out var color) ? color : defaults.AnnotationColor,
+            TextFont = document.TextFont ?? defaults.TextFont,
+            TextSize = document.TextSize ?? defaults.TextSize,
+            TextStyle = ParseEnum(document.TextStyle, defaults.TextStyle),
         }.Normalize();
         return true;
     }
@@ -108,6 +125,8 @@ public static class SettingsSerializer
 
         public string? PdfOrientation { get; set; }
 
+        public bool? PdfSelectableText { get; set; }
+
         public bool? LaunchAtStartup { get; set; }
 
         public bool? ShowNotifications { get; set; }
@@ -115,5 +134,19 @@ public static class SettingsSerializer
         public bool? CopyToClipboardOnCapture { get; set; }
 
         public bool? ShowWelcome { get; set; }
+
+        public string? TrayClick { get; set; }
+
+        public bool? ShowEditorInTaskbar { get; set; }
+
+        public string?[]? HiddenTools { get; set; }
+
+        public string? AnnotationColor { get; set; }
+
+        public string? TextFont { get; set; }
+
+        public double? TextSize { get; set; }
+
+        public string? TextStyle { get; set; }
     }
 }
