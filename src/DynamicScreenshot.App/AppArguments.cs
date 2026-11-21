@@ -5,14 +5,15 @@ namespace DynamicScreenshot.App;
 /// (launching the app again while it runs does the same), <c>--tray</c> starts quietly,
 /// <c>--selftest [--report &lt;folder&gt;] [--browser] [--ui]</c> runs the built-in end-to-end tests and exits
 /// (<c>--ui</c> adds tests that drive the real windows with mouse and keyboard input),
-/// <c>--fixture &lt;file&gt;</c> shows the scrolling test page (used by the UI tests as "another app").
+/// <c>--fixture &lt;file&gt;</c> / <c>--fixture-horizontal &lt;file&gt;</c> show the scrolling test page (used by the
+/// UI tests as "another app").
 /// </summary>
-internal sealed record AppArguments(bool Capture, bool Settings, bool Tray, bool SelfTest, bool IncludeBrowser, bool UiTests, string? ReportFolder, string? FixtureFile)
+internal sealed record AppArguments(bool Capture, bool Settings, bool Tray, bool SelfTest, bool IncludeBrowser, bool UiTests, string? ReportFolder, string? FixtureFile, bool FixtureHorizontal = false, string? Only = null)
 {
     public static AppArguments Parse(IReadOnlyList<string> args)
     {
-        bool capture = false, settings = false, tray = false, selfTest = false, browser = false, ui = false;
-        string? report = null, fixture = null;
+        bool capture = false, settings = false, tray = false, selfTest = false, browser = false, ui = false, horizontal = false;
+        string? report = null, fixture = null, only = null;
         for (int i = 0; i < args.Count; i++)
         {
             switch (args[i].ToLowerInvariant())
@@ -41,9 +42,16 @@ internal sealed record AppArguments(bool Capture, bool Settings, bool Tray, bool
                 case "--fixture" when i + 1 < args.Count:
                     fixture = args[++i];
                     break;
+                case "--fixture-horizontal" when i + 1 < args.Count:
+                    fixture = args[++i];
+                    horizontal = true;
+                    break;
+                case "--only" when i + 1 < args.Count:
+                    only = args[++i];
+                    break;
             }
         }
 
-        return new AppArguments(capture, settings, tray, selfTest, browser, ui, report, fixture);
+        return new AppArguments(capture, settings, tray, selfTest, browser, ui, report, fixture, horizontal, only);
     }
 }

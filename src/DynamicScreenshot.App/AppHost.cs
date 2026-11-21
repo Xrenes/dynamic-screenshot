@@ -41,6 +41,7 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += (_, _) => StartCapture();
         _capture.Completed += OnCaptureCompleted;
+        _capture.Failed += (_, message) => _tray.Notify("Capture failed", message, isWarning: true);
     }
 
     public event EventHandler<AppSettings>? SettingsChanged;

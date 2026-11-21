@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using DynamicScreenshot.App.Capture;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Settings;
@@ -15,7 +16,7 @@ namespace DynamicScreenshot.App.Settings;
 /// blur and dim), Saving (folder, formats) and Editor &amp; tools (toolbar tools, default color, font, size and
 /// text style; see the Tools partial). Nothing changes until Save.
 /// </summary>
-internal partial class SettingsWindow : Window
+internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
 {
     private readonly ISettingsHost _host;
     private HotkeyGesture _hotkey;
@@ -89,6 +90,10 @@ internal partial class SettingsWindow : Window
         QualitySlider.Value = settings.JpegQuality;
         PdfContinuous.IsChecked = settings.PdfLayout == PdfLayoutMode.Continuous;
         PdfMultipage.IsChecked = settings.PdfLayout == PdfLayoutMode.Multipage;
+        PdfSelectableText.IsChecked = settings.PdfSelectableText;
+        OcrStatus.Text = TextRecognizer.IsAvailable
+            ? $"Reads the text ({TextRecognizer.LanguageName}) with Windows text recognition, on this PC, so it can be selected, searched and copied."
+            : "Windows has no text recognition for your language yet. Add one in Settings › Time & language › Language & region.";
         PaperA4.IsChecked = settings.PdfPaper == PaperSize.A4;
         PaperLetter.IsChecked = settings.PdfPaper == PaperSize.Letter;
         PaperLegal.IsChecked = settings.PdfPaper == PaperSize.Legal;
@@ -280,6 +285,7 @@ internal partial class SettingsWindow : Window
             JpegQuality = (int)Math.Round(QualitySlider.Value),
             PdfLayout = PdfMultipage.IsChecked == true ? PdfLayoutMode.Multipage : PdfLayoutMode.Continuous,
             PdfPaper = PaperLetter.IsChecked == true ? PaperSize.Letter : PaperLegal.IsChecked == true ? PaperSize.Legal : PaperSize.A4,
+            PdfSelectableText = PdfSelectableText.IsChecked == true,
         };
         updated = WithEditorDefaults(updated);
 

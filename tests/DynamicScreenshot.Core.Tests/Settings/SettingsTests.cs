@@ -65,6 +65,7 @@ public sealed class SettingsSerializerTests
             PdfLayout = PdfLayoutMode.Multipage,
             PdfPaper = PaperSize.Letter,
             PdfOrientation = PageOrientation.Landscape,
+            PdfSelectableText = false,
             LaunchAtStartup = true,
             ShowNotifications = false,
             CopyToClipboardOnCapture = true,
@@ -106,6 +107,7 @@ public sealed class SettingsSerializerTests
         Assert.Equal(AppSettings.DefaultAnnotationColor, settings.AnnotationColor);
         Assert.Equal(TextAnnotation.DefaultFont, settings.TextFont);
         Assert.Equal(TextStyle.Plain, settings.TextStyle);
+        Assert.True(settings.PdfSelectableText);
     }
 
     [Fact]

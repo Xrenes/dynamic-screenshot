@@ -203,6 +203,12 @@
                                             </StackPanel>
                                         </Border>
                                     </Grid>
+                                    <CheckBox x:Name="PdfSelectableText" Style="{StaticResource ToggleSwitch}" Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Selectable text in PDFs"/>
+                                            <TextBlock x:Name="OcrStatus" Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </CheckBox>
                                     <Grid Margin="0,10,0,0">
                                         <TextBlock Text="Paper size" VerticalAlignment="Center"/>
                                         <Border Style="{StaticResource SegmentHost}" HorizontalAlignment="Right">

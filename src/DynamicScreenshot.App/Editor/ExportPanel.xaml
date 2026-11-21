@@ -32,6 +32,14 @@
             </StackPanel>
 
             <StackPanel x:Name="PdfOptionsPanel" Margin="0,16,0,0">
+                <CheckBox x:Name="SelectableText" Style="{StaticResource ToggleSwitch}" Margin="0,0,0,16"
+                          Checked="OnOptionChanged" Unchecked="OnOptionChanged">
+                    <StackPanel>
+                        <TextBlock Text="Selectable text" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="SelectableTextHint" Style="{StaticResource HintText}" Margin="0,2,0,0"
+                                   Text="Reads the text with Windows text recognition, on this PC, so it can be selected, searched and copied."/>
+                    </StackPanel>
+                </CheckBox>
                 <TextBlock Style="{StaticResource FieldLabel}" Text="PDF LAYOUT"/>
                 <Border Style="{StaticResource SegmentHost}">
                     <StackPanel Orientation="Horizontal">

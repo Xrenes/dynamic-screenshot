@@ -79,7 +79,7 @@
                             <controls:IconGlyph Data="{StaticResource Icon.Copy}" IconSize="18"/>
                         </Button>
                         <Button Style="{StaticResource HudButton}" Click="OnScrollCaptureClick"
-                                ToolTip="Scrolling capture: scrolls the content and stitches it automatically (Space)">
+                                ToolTip="Scrolling capture downward (Space). Or press an arrow key or scroll the mouse wheel to choose the direction.">
                             <StackPanel Orientation="Horizontal">
                                 <controls:IconGlyph Data="{StaticResource Icon.AutoDown}" IconSize="18" VerticalAlignment="Center"/>
                                 <TextBlock Text="Scroll capture" Margin="6,0,2,0" VerticalAlignment="Center"/>
@@ -92,7 +92,10 @@
                     </StackPanel>
 
                     <StackPanel x:Name="LiveActions" Orientation="Horizontal" Visibility="Collapsed">
-                        <Ellipse x:Name="LiveDot" Width="9" Height="9" Margin="9,0" Fill="{StaticResource Brush.Accent}" VerticalAlignment="Center"/>
+                        <Grid Width="18" Margin="5,0" VerticalAlignment="Center">
+                            <Ellipse x:Name="LiveDot" Width="9" Height="9" Fill="{StaticResource Brush.Accent}"/>
+                            <controls:Spinner x:Name="FinishSpinner" Width="16" Height="16" Visibility="Collapsed"/>
+                        </Grid>
                         <StackPanel Width="230" VerticalAlignment="Center" Margin="0,0,8,0">
                             <TextBlock x:Name="LiveSize" FontWeight="SemiBold" Text="Starting…"/>
                             <TextBlock x:Name="LiveStatus" FontSize="11" Foreground="{StaticResource Brush.TextSecondary}"
@@ -128,6 +131,13 @@
                                RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
                 </DockPanel>
+            </Border>
+
+            <!-- Where a middle-click auto-scroll started; move the mouse away from it to scroll that way. -->
+            <Border x:Name="PanMarker" Width="36" Height="36" CornerRadius="18" Background="{StaticResource Brush.Overlay}"
+                    BorderBrush="{StaticResource Brush.AccentBorder}" BorderThickness="1.5" IsHitTestVisible="False" Visibility="Collapsed">
+                <controls:IconGlyph Data="{StaticResource Icon.Pan}" IconSize="24" Foreground="{StaticResource Brush.AccentText}"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
 
             <Border x:Name="HintPill" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Padding="12,6">

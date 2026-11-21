@@ -1,11 +1,12 @@
 using System.Windows.Media.Imaging;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Imaging;
+using DynamicScreenshot.Core.Text;
 
 namespace DynamicScreenshot.App.Services;
 
-/// <summary>What to export and how.</summary>
-internal sealed record ExportRequest(string Path, ExportFormat Format, int JpegQuality, PdfExportOptions PdfOptions, double Scale);
+/// <summary>What to export and how. <paramref name="Text"/> (in full-size image pixels) becomes selectable text in PDFs.</summary>
+internal sealed record ExportRequest(string Path, ExportFormat Format, int JpegQuality, PdfExportOptions PdfOptions, double Scale, RecognizedText? Text = null);
 
 /// <summary>Writes PNG, JPEG or PDF files. Files are written to a temp name first, then moved into place.</summary>
 internal static class ExportService
@@ -39,7 +40,8 @@ internal static class ExportService
                         break;
                     case ExportFormat.Pdf:
                         var info = new PdfDocumentInfo(Path.GetFileNameWithoutExtension(request.Path), AppPaths.ProductName, DateTimeOffset.Now);
-                        pages = PdfWriter.WriteImage(stream, output, request.PdfOptions, info);
+                        var text = request.Text?.Scaled(output.Width / (double)image.Width); // same size as the exported picture
+                        pages = PdfWriter.WriteImage(stream, output, request.PdfOptions, info, text);
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(request), request.Format, "Unknown export format.");

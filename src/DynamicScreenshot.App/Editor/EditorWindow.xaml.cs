@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using DynamicScreenshot.App.Capture;
 using DynamicScreenshot.App.Editor.Tools;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Editing;
@@ -15,7 +16,7 @@ namespace DynamicScreenshot.App.Editor;
 /// (the default) it minimizes to the notification area. Split into partial files: Tools (tool switching,
 /// flyouts, text editing, crop), View (zoom, tiles, window placement), Output (copy, export, close prompt, toast).
 /// </summary>
-internal partial class EditorWindow : Window, IEditorContext
+internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringCapture
 {
     private static readonly IReadOnlySet<Guid> NoIds = new HashSet<Guid>();
 
@@ -147,9 +148,26 @@ internal partial class EditorWindow : Window, IEditorContext
         HiddenToTray?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         _dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        try
+        {
+            if (IsLargeImage(Document.Image))
+            {
+                // Long scrolling captures take a moment to show; keep the window alive with a loading card.
+                await RunBusyAsync("Opening the screenshot…", async busy =>
+                {
+                    await BuildTilesAsync(Document.Image, Stage(busy, $"{Document.Width:N0} × {Document.Height:N0} px"));
+                    return true;
+                });
+            }
+        }
+        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException or ArgumentException)
+        {
+            Log.Error("Could not prepare the screenshot for display.", ex);
+        }
+
         OnDocumentChanged();
         _savedSinceChange = false;
         Surface.Cursor = _tool.Cursor;
@@ -255,6 +273,12 @@ internal partial class EditorWindow : Window, IEditorContext
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (IsBusy)
+        {
+            e.Handled = true; // a save, copy or text read is running behind the loading card
+            return;
+        }
+
         if (_textEditor is not null && _textEditor.IsKeyboardFocusWithin)
         {
             return;
@@ -279,9 +303,17 @@ internal partial class EditorWindow : Window, IEditorContext
             return;
         }
 
-        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Z)
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.Z or Key.C)
         {
-            Redo();
+            if (key == Key.Z)
+            {
+                Redo();
+            }
+            else
+            {
+                _ = CopyTextAsync();
+            }
+
             e.Handled = true;
             return;
         }
@@ -322,7 +354,7 @@ internal partial class EditorWindow : Window, IEditorContext
                 Redo();
                 return true;
             case Key.C:
-                CopyToClipboard();
+                _ = CopyToClipboardAsync();
                 return true;
             case Key.S:
                 OpenExportPanel();

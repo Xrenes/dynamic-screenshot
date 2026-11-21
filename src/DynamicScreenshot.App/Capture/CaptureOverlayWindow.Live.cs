@@ -72,14 +72,23 @@ public partial class CaptureOverlayWindow
 
         var area = ToScreen(_selection);
         var (target, root) = WindowLocator.FindScrollTarget(area.X + (area.Width / 2), area.Y + (area.Height / 2));
-        _engine = new ScrollCaptureEngine(area, _liveAxis, target, root);
-        _engine.Updated += snapshot => Dispatcher.InvokeAsync(() => OnEngineUpdated(snapshot));
-        _engine.Start();
+        var engine = new ScrollCaptureEngine(area, _liveAxis, target, root);
+        engine.Updated += snapshot => Dispatcher.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(engine, _engine))
+            {
+                OnEngineUpdated(snapshot); // an engine replaced by a change of direction may still report once
+            }
+        });
+        _engine = engine;
+        engine.Start();
         // Chromium ignores wheel messages unless the window under the scroll point is its own, so make sure
         // the live hole really exposes the app there.
         var probe = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = area.X + (area.Width / 2), Y = area.Y + (area.Height / 2) });
         NativeMethods.GetWindowThreadProcessId(probe, out uint probeProcess);
-        string under = probeProcess == (uint)Environment.ProcessId ? "THIS APP (hole missing)" : WindowLocator.GetClassName(probe);
+        string under = probe == _hwnd
+            ? "the overlay itself (hole missing)"
+            : probeProcess == (uint)Environment.ProcessId ? "another Dynamic Screenshot window" : WindowLocator.GetClassName(probe);
         Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}), window under scroll point: {under}.");
         if (autoStart)
         {
@@ -95,7 +104,7 @@ public partial class CaptureOverlayWindow
         }
 
         LiveSize.Text = $"{snapshot.Width:N0} × {snapshot.Height:N0} px";
-        if (DateTime.UtcNow >= _escapeArmedUntil)
+        if (DateTime.UtcNow >= _escapeArmedUntil && DateTime.UtcNow >= _statusHeldUntil)
         {
             LiveStatus.Text = snapshot.Message;
         }
@@ -170,10 +179,13 @@ public partial class CaptureOverlayWindow
 
     private async void OnFinishClick(object sender, RoutedEventArgs e) => await FinishLiveAsync();
 
-    private bool HandleLiveKey(Key key)
+    private bool HandleLiveKey(Key key, bool isRepeat)
     {
         switch (key)
         {
+            case Key.Escape when _panAnchor is not null:
+                EndPan(); // Esc first stops middle-click scrolling
+                return true;
             case Key.Escape:
                 if (DateTime.UtcNow < _escapeArmedUntil || _engine?.HasScrolled != true)
                 {
@@ -195,18 +207,8 @@ public partial class CaptureOverlayWindow
             case Key.P:
                 TogglePause();
                 return true;
-            case Key.Up or Key.Down when _liveAxis == StitchAxis.Vertical:
-            case Key.Left or Key.Right when _liveAxis == StitchAxis.Horizontal:
-                _liveDirection = key switch
-                {
-                    Key.Up => ScrollDirection.Up,
-                    Key.Down => ScrollDirection.Down,
-                    Key.Left => ScrollDirection.Left,
-                    _ => ScrollDirection.Right,
-                };
-                _engine?.RequestStep(_liveDirection);
-                UpdateLiveButtons();
-                return true;
+            case Key.Up or Key.Down or Key.Left or Key.Right:
+                return HandleLiveArrow(key, isRepeat);
             default:
                 return false;
         }
@@ -219,13 +221,26 @@ public partial class CaptureOverlayWindow
             return;
         }
 
+        StopDirectInput();
         _mode = OverlayMode.Finishing;
-        LiveStatus.Text = "Finishing…";
-        PixelBuffer? image = await _engine.FinishAsync();
+        LiveStatus.Text = "Finishing — putting the screenshot together…";
+        LiveDot.Visibility = Visibility.Collapsed;
+        FinishSpinner.Visibility = Visibility.Visible;
+        PixelBuffer? image;
+        try
+        {
+            image = await _engine.FinishAsync();
+        }
+        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException or ArgumentException or ObjectDisposedException)
+        {
+            Log.Error("The scrolling capture could not be put together.", ex);
+            _coordinator.Fail("The scrolling capture couldn't be put together. Details were written to the log."); // never leave the overlay stuck on top
+            return;
+        }
+
         if (image is null)
         {
-            Log.Warn("The scrolling capture produced no image.");
-            _coordinator.Cancel();
+            _coordinator.Fail("Nothing was captured yet, so there was no screenshot to open.");
             return;
         }
 

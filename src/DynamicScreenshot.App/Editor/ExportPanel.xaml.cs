@@ -1,12 +1,13 @@
 using System.Windows;
 using System.Windows.Controls;
+using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App.Editor;
 
-/// <summary>The user's export choices.</summary>
-internal sealed record ExportChoice(ExportFormat Format, int JpegQuality, PdfExportOptions PdfOptions, double Scale, bool QuickSave);
+/// <summary>The user's export choices. <paramref name="SelectableText"/>: read the text so PDFs can be searched and copied.</summary>
+internal sealed record ExportChoice(ExportFormat Format, int JpegQuality, PdfExportOptions PdfOptions, double Scale, bool QuickSave, bool SelectableText);
 
 /// <summary>Export sheet: format, JPEG quality, PDF layout/paper/orientation and output size.</summary>
 internal partial class ExportPanel : UserControl
@@ -52,6 +53,12 @@ internal partial class ExportPanel : UserControl
         OrientAuto.IsChecked = settings.PdfOrientation == PageOrientation.Auto;
         OrientPortrait.IsChecked = settings.PdfOrientation == PageOrientation.Portrait;
         OrientLandscape.IsChecked = settings.PdfOrientation == PageOrientation.Landscape;
+        bool canRead = TextRecognizer.IsAvailable;
+        SelectableText.IsEnabled = canRead;
+        SelectableText.IsChecked = canRead && settings.PdfSelectableText;
+        SelectableTextHint.Text = canRead
+            ? $"Reads the text ({TextRecognizer.LanguageName}) with Windows text recognition, on this PC, so it can be selected, searched and copied."
+            : "Not available: Windows has no text recognition for your language. Add one in Settings › Time & language › Language & region.";
         Size100.IsChecked = true;
         ErrorText.Visibility = Visibility.Collapsed;
         _loading = false;
@@ -88,7 +95,9 @@ internal partial class ExportPanel : UserControl
         {
             ExportFormat.Png => "Lossless — best for text and interfaces.",
             ExportFormat.Jpeg => "Smaller files with slight quality loss.",
-            _ => "Image-based PDF (text isn't selectable).",
+            _ => SelectableText.IsChecked == true
+                ? "Looks exactly like the screenshot, and its text can be selected and copied."
+                : "Image-only PDF (text isn't selectable).",
         };
 
         int width = Math.Max(1, (int)Math.Round(_width * Scale));
@@ -126,7 +135,7 @@ internal partial class ExportPanel : UserControl
     private void Raise(bool quick)
     {
         ErrorText.Visibility = Visibility.Collapsed;
-        ExportRequested?.Invoke(this, new ExportChoice(Format, (int)QualitySlider.Value, PdfOptions, Scale, quick));
+        ExportRequested?.Invoke(this, new ExportChoice(Format, (int)QualitySlider.Value, PdfOptions, Scale, quick, SelectableText.IsChecked == true));
     }
 
     private void OnOptionChanged(object sender, RoutedEventArgs e) => Refresh();

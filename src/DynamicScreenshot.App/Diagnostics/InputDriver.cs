@@ -16,9 +16,20 @@ internal static class InputDriver
     public const byte Delete = 0x2E;
     public const byte F9 = 0x78;
     public const byte OemPlus = 0xBB;
+    public const byte Left = 0x25;
+    public const byte Up = 0x26;
+    public const byte Right = 0x27;
+    public const byte Down = 0x28;
+    public const byte Home = 0x24;
+    public const int Notch = 120;
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
+    private const uint MiddleDown = 0x0020;
+    private const uint MiddleUp = 0x0040;
+    private const uint Wheel = 0x0800;
+    private const uint HorizontalWheel = 0x1000;
     private const uint KeyUp = 0x0002;
+    private const uint ExtendedKey = 0x0001;
 
     public static void MoveTo(Point point) => NativeMethods.SetCursorPos((int)Math.Round(point.X), (int)Math.Round(point.Y));
 
@@ -63,6 +74,65 @@ internal static class InputDriver
             keybd_event(keys[i], 0, KeyUp, UIntPtr.Zero);
         }
 
+        await Task.Delay(220);
+    }
+
+    /// <summary>
+    /// One wheel turn at <paramref name="at"/>: negative = toward the user (down); for the tilt wheel positive = right.
+    /// With <paramref name="shift"/>, Shift is held during the turn (the usual way to scroll sideways).
+    /// </summary>
+    public static async Task WheelAsync(Point at, int delta, bool horizontal = false, bool shift = false)
+    {
+        MoveTo(at);
+        await Task.Delay(90);
+        if (shift)
+        {
+            keybd_event(Shift, 0, 0, UIntPtr.Zero);
+            await Task.Delay(40);
+        }
+
+        mouse_event(horizontal ? HorizontalWheel : Wheel, 0, 0, delta, UIntPtr.Zero);
+        if (shift)
+        {
+            await Task.Delay(60);
+            keybd_event(Shift, 0, KeyUp, UIntPtr.Zero);
+        }
+
+        await Task.Delay(220);
+    }
+
+    /// <summary>Presses the middle button at <paramref name="from"/>, moves to <paramref name="to"/>, waits, then releases.</summary>
+    public static async Task MiddleDragAsync(Point from, Point to, TimeSpan hold, int steps = 10)
+    {
+        MoveTo(from);
+        await Task.Delay(110);
+        mouse_event(MiddleDown, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(70);
+        for (int i = 1; i <= steps; i++)
+        {
+            MoveTo(new Point(from.X + ((to.X - from.X) * i / steps), from.Y + ((to.Y - from.Y) * i / steps)));
+            await Task.Delay(18);
+        }
+
+        await Task.Delay(hold);
+        mouse_event(MiddleUp, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(220);
+    }
+
+    /// <summary>Holds a key down for a while, so Windows sends repeated key presses, then releases it.</summary>
+    public static async Task HoldKeyAsync(byte key, TimeSpan duration)
+    {
+        uint extended = key is Left or Up or Right or Down ? ExtendedKey : 0;
+        var until = DateTime.UtcNow + duration;
+        keybd_event(key, 0, extended, UIntPtr.Zero);
+        await Task.Delay(500); // the usual delay before Windows starts repeating
+        while (DateTime.UtcNow < until)
+        {
+            keybd_event(key, 0, extended, UIntPtr.Zero); // a repeat, as the keyboard would send it
+            await Task.Delay(33);
+        }
+
+        keybd_event(key, 0, extended | KeyUp, UIntPtr.Zero);
         await Task.Delay(220);
     }
 

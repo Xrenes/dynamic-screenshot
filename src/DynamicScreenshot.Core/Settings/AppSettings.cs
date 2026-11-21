@@ -43,6 +43,9 @@ public sealed record AppSettings
 
     public PageOrientation PdfOrientation { get; init; } = PageOrientation.Auto;
 
+    /// <summary>Read the text in a screenshot (Windows OCR, on this PC) so it can be selected and copied in PDFs.</summary>
+    public bool PdfSelectableText { get; init; } = true;
+
     public bool LaunchAtStartup { get; init; }
 
     public bool ShowNotifications { get; init; } = true;

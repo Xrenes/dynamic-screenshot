@@ -23,7 +23,20 @@ internal static class ClipboardService
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         encoder.Save(png);
         data.SetData("PNG", png, autoConvert: false);
+        Put(data);
+    }
 
+    /// <summary>Copies plain text (e.g. the text recognized in a screenshot).</summary>
+    public static void CopyText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var data = new DataObject();
+        data.SetText(text, TextDataFormat.UnicodeText);
+        Put(data);
+    }
+
+    private static void Put(DataObject data)
+    {
         for (int attempt = 1; ; attempt++)
         {
             try

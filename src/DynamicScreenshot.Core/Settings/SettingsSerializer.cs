@@ -33,6 +33,7 @@ public static class SettingsSerializer
             PdfLayout = normalized.PdfLayout.ToString(),
             PdfPaper = normalized.PdfPaper.ToString(),
             PdfOrientation = normalized.PdfOrientation.ToString(),
+            PdfSelectableText = normalized.PdfSelectableText,
             LaunchAtStartup = normalized.LaunchAtStartup,
             ShowNotifications = normalized.ShowNotifications,
             CopyToClipboardOnCapture = normalized.CopyToClipboardOnCapture,
@@ -84,6 +85,7 @@ public static class SettingsSerializer
             PdfLayout = ParseEnum(document.PdfLayout, defaults.PdfLayout),
             PdfPaper = ParseEnum(document.PdfPaper, defaults.PdfPaper),
             PdfOrientation = ParseEnum(document.PdfOrientation, defaults.PdfOrientation),
+            PdfSelectableText = document.PdfSelectableText ?? defaults.PdfSelectableText,
             LaunchAtStartup = document.LaunchAtStartup ?? defaults.LaunchAtStartup,
             ShowNotifications = document.ShowNotifications ?? defaults.ShowNotifications,
             CopyToClipboardOnCapture = document.CopyToClipboardOnCapture ?? defaults.CopyToClipboardOnCapture,
@@ -122,6 +124,8 @@ public static class SettingsSerializer
         public string? PdfPaper { get; set; }
 
         public string? PdfOrientation { get; set; }
+
+        public bool? PdfSelectableText { get; set; }
 
         public bool? LaunchAtStartup { get; set; }
 

@@ -30,7 +30,7 @@ public partial class App : Application
         if (arguments.FixtureFile is { } areaFile)
         {
             // Test page in its own process, so capture tests scroll "another app".
-            var fixture = new ScrollFixtureWindow(horizontal: false);
+            var fixture = new ScrollFixtureWindow(arguments.FixtureHorizontal);
             fixture.Closed += (_, _) => Shutdown(0);
             fixture.ContentRendered += (_, _) =>
             {
@@ -44,6 +44,10 @@ public partial class App : Application
         if (arguments.SelfTest)
         {
             int exitCode = await SelfTestRunner.RunAsync(arguments);
+            // The report is written. Windows' PDF renderer (used only by the self-test to check exported PDFs) can
+            // crash some graphics drivers while a process unloads, so end directly with the result.
+            Log.Info($"Self-test exiting with code {exitCode}.");
+            NativeMethods.TerminateProcess(NativeMethods.GetCurrentProcess(), (uint)exitCode);
             Shutdown(exitCode);
             return;
         }

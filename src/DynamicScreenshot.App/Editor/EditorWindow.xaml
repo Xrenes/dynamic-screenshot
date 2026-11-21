@@ -48,6 +48,10 @@
                     <Button Style="{StaticResource IconButton}" Click="OnCopy" ToolTip="Copy image (Ctrl+C)">
                         <controls:IconGlyph Data="{StaticResource Icon.Copy}"/>
                     </Button>
+                    <Button x:Name="CopyTextButton" Style="{StaticResource IconButton}" Click="OnCopyText"
+                            ToolTip="Copy the text in this screenshot (Ctrl+Shift+C)" AutomationProperties.Name="Copy text">
+                        <controls:IconGlyph Data="{StaticResource Icon.TextScan}"/>
+                    </Button>
                     <Button Style="{StaticResource AccentButton}" Click="OnExport" Margin="8,0,6,0" VerticalAlignment="Center"
                             ToolTip="Save as PNG, JPEG or PDF (Ctrl+S)">
                         <StackPanel Orientation="Horizontal">
@@ -151,6 +155,24 @@
                         <editor:ExportPanel x:Name="ExportSheet" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                 </ScrollViewer>
+            </Grid>
+
+            <!-- Loading card for long jobs (saving, copying, reading text, opening big captures). It fades in after a
+                 moment, so quick jobs never flash it, and it blocks editing while it's up. -->
+            <Grid x:Name="BusyOverlay" Grid.RowSpan="3" Background="#990A0B0E" Visibility="Collapsed" Opacity="0">
+                <Border Style="{StaticResource DialogCard}" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="300">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:Spinner Width="30" Height="30" VerticalAlignment="Center"/>
+                        <StackPanel Margin="16,0,0,0" VerticalAlignment="Center" Width="230">
+                            <TextBlock x:Name="BusyTitle" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock x:Name="BusyDetail" Style="{StaticResource HintText}" Margin="0,3,0,0"/>
+                            <Grid x:Name="BusyBar" Height="4" Margin="0,9,0,2" Visibility="Collapsed">
+                                <Border Background="{StaticResource Brush.Track}" CornerRadius="2"/>
+                                <Border x:Name="BusyFill" Background="{StaticResource Brush.Accent}" CornerRadius="2" HorizontalAlignment="Left" Width="0"/>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- Tool options flyout (opens beside the active tool icon) -->

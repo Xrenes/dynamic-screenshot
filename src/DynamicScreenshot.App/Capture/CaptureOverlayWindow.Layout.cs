@@ -86,17 +86,22 @@ public partial class CaptureOverlayWindow
 
     private void LayoutHint()
     {
-        HintPill.Visibility = Show(_mode is OverlayMode.Hover or OverlayMode.PendingClick);
+        HintPill.Visibility = Show(_mode is OverlayMode.Hover or OverlayMode.PendingClick or OverlayMode.Selected);
         if (HintPill.Visibility != Visibility.Visible)
         {
             return;
         }
 
-        HintText.Text = _candidates.Count > 1
-            ? "Click to capture  ·  Scroll to switch between the content area and the whole window  ·  Drag to select  ·  Esc to cancel"
-            : "Drag to select an area  ·  Click a window or panel  ·  Esc to cancel";
+        HintText.Text = _mode == OverlayMode.Selected
+            ? "Enter to capture  ·  ↓ ↑ ← → or the mouse wheel to scroll-capture that way (Shift + wheel: sideways)  ·  Middle-click and move to auto-scroll  ·  Ctrl + arrows to move"
+            : _candidates.Count > 1
+                ? "Click to capture  ·  Scroll to switch between the content area and the whole window  ·  Drag to select  ·  Esc to cancel"
+                : "Drag to select an area  ·  Click a window or panel  ·  Esc to cancel";
         HintPill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        PlaceAt(HintPill, ((_snapshot.Width / _scale) - HintPill.DesiredSize.Width) / 2, 22);
+        double screenHeight = _snapshot.Height / _scale;
+        bool selectionAtTop = _mode == OverlayMode.Selected && ToDip(_selection).Top < HintPill.DesiredSize.Height + 40;
+        double top = selectionAtTop ? screenHeight - HintPill.DesiredSize.Height - 22 : 22;
+        PlaceAt(HintPill, ((_snapshot.Width / _scale) - HintPill.DesiredSize.Width) / 2, top);
     }
 
     private void LayoutHandles(Rect area)
