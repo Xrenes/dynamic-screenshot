@@ -12,8 +12,6 @@ namespace DynamicScreenshot.App.Editor;
 /// <summary>Tool switching, option flyouts, canvas input routing, in-place text editing and the crop bar.</summary>
 internal partial class EditorWindow
 {
-    private const double TextBoxInset = 2; // TextBox draws its text 2px in from its edge
-
     private TextBox? _textEditor;
     private TextAnnotation? _textTemplate;
     private bool _textIsNew;
@@ -21,12 +19,7 @@ internal partial class EditorWindow
     public void BeginTextEditing(TextAnnotation? existing, PointD position)
     {
         CommitTextEditing();
-        var options = _options;
-        var template = existing ?? new TextAnnotation(position, string.Empty, options.TextColor, options.FontSize, options.TextBold, options.TextStyle)
-        {
-            FontFamily = options.TextFont,
-            Italic = options.TextItalic,
-        };
+        var template = existing ?? CanvasTextEditor.NewMark(_options, position);
         _textTemplate = template;
         _textIsNew = existing is null;
         if (existing is not null)
@@ -34,33 +27,15 @@ internal partial class EditorWindow
             ShowPreview(null, new HashSet<Guid> { existing.Id });
         }
 
-        double pad = AnnotationPainter.TextPadding(template);
-        var textBrush = AnnotationPainter.TextBrush(template);
-        var box = new TextBox
-        {
-            Style = (Style)FindResource("CanvasTextBox"),
-            Text = template.Text,
-            FontFamily = AnnotationPainter.FontFamilyFor(template.FontFamily),
-            FontSize = template.FontSize,
-            FontWeight = template.Bold ? FontWeights.Bold : FontWeights.Normal,
-            FontStyle = template.Italic ? FontStyles.Italic : FontStyles.Normal,
-            Foreground = textBrush,
-            CaretBrush = textBrush,
-            Background = template.HasBackground ? AnnotationPainter.BrushFor(template.Color) : new SolidColorBrush(System.Windows.Media.Color.FromArgb(48, 0, 0, 0)),
-            Padding = new Thickness(pad),
-        };
-        Canvas.SetLeft(box, template.Origin.X - pad - TextBoxInset);
-        Canvas.SetTop(box, template.Origin.Y - pad);
+        var box = CanvasTextEditor.Create(template, (Style)FindResource("CanvasTextBox"));
         box.PreviewKeyDown += OnTextEditorKeyDown; // Preview: the multi-line TextBox would otherwise eat Enter
-        box.LostKeyboardFocus += (_, _) => Dispatcher.InvokeAsync(CommitTextEditing);
-        // Focus only once the box is in the visual tree; focusing earlier silently fails and typed
-        // letters would be taken as tool shortcuts instead.
-        box.Loaded += (_, _) =>
+        box.LostKeyboardFocus += (_, _) => Dispatcher.InvokeAsync(() =>
         {
-            box.Focus();
-            Keyboard.Focus(box);
-            box.CaretIndex = box.Text.Length;
-        };
+            if (ReferenceEquals(_textEditor, box))
+            {
+                CommitTextEditing(); // only this box: a newer one opened meanwhile must not be finished (or emptied) by it
+            }
+        });
         EditLayer.Children.Add(box);
         _textEditor = box;
     }
@@ -279,23 +254,7 @@ internal partial class EditorWindow
         _textTemplate = null;
         EditLayer.Children.Remove(box);
         ShowPreview(null);
-
-        string text = box.Text.TrimEnd();
-        if (_textIsNew)
-        {
-            if (text.Length > 0)
-            {
-                Commit(Document.Add(template with { Text = text }));
-            }
-        }
-        else if (text.Length == 0)
-        {
-            Commit(Document.Remove(template.Id));
-        }
-        else if (text != template.Text)
-        {
-            Commit(Document.Replace(template with { Text = text }));
-        }
+        Commit(CanvasTextEditor.Apply(Document, template, _textIsNew, box.Text));
     }
 
     private void CancelTextEditing()

@@ -1,49 +1,43 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
-using DynamicScreenshot.Core.Imaging;
+using DynamicScreenshot.Core.Capture;
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Stitching;
 
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// Live scrolling capture. The selection becomes a real hole in the overlay so the actual app shows through
-/// and still receives the user's own mouse wheel. The engine scrolls (auto, drag or step), watches for
-/// changes and stitches; the overlay shows progress and a live preview. Only "Done" opens the editor.
+/// Live scrolling capture, started by the mouse wheel or an arrow key on the selected area. The selection becomes a
+/// real hole in the overlay so the actual app shows through and still receives the user's own mouse wheel. The engine
+/// scrolls, watches for changes and stitches; the overlay shows progress and a live preview (only now, not before).
+/// The drawing tools pause meanwhile: what was drawn is kept, and the tool comes back when the capture stops — on the
+/// area if nothing was captured, or in the editor, on the long screenshot, after "Done".
 /// </summary>
-public partial class CaptureOverlayWindow
+internal partial class CaptureOverlayWindow
 {
-    private const int MinLiveSize = 32;
-    private static readonly TimeSpan ClickMaxDuration = TimeSpan.FromMilliseconds(400);
+    private const int MinLiveSize = 32; // pixels on each side
     private static readonly TimeSpan EscapeConfirmWindow = TimeSpan.FromSeconds(2.5);
 
     private ScrollCaptureEngine? _engine;
     private StitchAxis _liveAxis = StitchAxis.Vertical;
     private ScrollDirection _liveDirection = ScrollDirection.Down;
     private bool _livePaused;
-    private bool _liveAuto;
     private DateTime _escapeArmedUntil;
-    private Border? _dragTab;
-    private ScrollDirection _dragDirection;
-    private Point _dragStart;
-    private DateTime _dragStartedAt;
-    private bool _dragMoved;
 
-    private void HookLiveEvents()
-    {
-        foreach (var tab in new[] { TabUp, TabDown, TabLeft, TabRight })
-        {
-            tab.MouseLeftButtonDown += OnTabMouseDown;
-            tab.MouseMove += OnTabMouseMove;
-            tab.MouseLeftButtonUp += OnTabMouseUp;
-            tab.LostMouseCapture += (_, _) => EndTabDrag();
-        }
-    }
+    /// <summary>The tool that was in use when scrolling started; it comes back when scrolling stops.</summary>
+    private OverlayToolInfo? _pausedTool;
 
-    private void StartLive(ScrollDirection direction, bool autoStart)
+    /// <summary>True while a scrolling capture runs (for the UI tests).</summary>
+    internal bool IsCapturingLive => _mode == OverlayMode.Live;
+
+    /// <summary>The tool waiting for the scrolling capture to stop (for the UI tests).</summary>
+    internal EditorTool? PausedTool => _pausedTool?.Tool;
+
+    private void StartLive(ScrollDirection direction)
     {
         if (_mode is OverlayMode.Live or OverlayMode.Finishing)
         {
@@ -52,17 +46,21 @@ public partial class CaptureOverlayWindow
 
         if (_selection.Width < MinLiveSize || _selection.Height < MinLiveSize)
         {
-            SizeText.Text = "Select a larger area to scroll-capture";
+            ShowNote("Select a larger area to scroll-capture", TimeSpan.FromSeconds(2));
             return;
         }
 
+        PauseTools();
         _mode = OverlayMode.Live;
         _liveAxis = direction.Axis();
         _liveDirection = direction;
+        _livePaused = false;
+        _escapeArmedUntil = default;
         Cursor = Cursors.Arrow;
-        SelectionActions.Visibility = Visibility.Collapsed;
-        LiveActions.Visibility = Visibility.Visible;
         LiveStatus.Text = "Starting…";
+        LiveSize.Text = "Starting…";
+        LiveDot.Visibility = Visibility.Visible;
+        FinishSpinner.Visibility = Visibility.Collapsed;
         UpdateLiveButtons();
         LayoutChrome();
         if (!_visibleToScreenshots)
@@ -89,10 +87,28 @@ public partial class CaptureOverlayWindow
         string under = probe == _hwnd
             ? "the overlay itself (hole missing)"
             : probeProcess == (uint)Environment.ProcessId ? "another Dynamic Screenshot window" : WindowLocator.GetClassName(probe);
-        Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}), window under scroll point: {under}.");
-        if (autoStart)
+        Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}), window under scroll point: {under}; paused tool: {_pausedTool?.Name ?? "none"}.");
+    }
+
+    /// <summary>The tool (and any text being typed) is put aside while scrolling; what was drawn stays.</summary>
+    private void PauseTools()
+    {
+        CommitTextEditing();
+        CloseOptions();
+        if (_toolInfo is { } info)
         {
-            SetAuto(true);
+            _pausedTool = info;
+            DropTool();
+        }
+    }
+
+    /// <summary>The tool that was put aside for scrolling is picked up again.</summary>
+    private void ResumeTools()
+    {
+        if (_pausedTool is { } info)
+        {
+            _pausedTool = null;
+            ActivateTool(info);
         }
     }
 
@@ -109,7 +125,6 @@ public partial class CaptureOverlayWindow
             LiveStatus.Text = snapshot.Message;
         }
 
-        _liveAuto = snapshot.IsAuto;
         _livePaused = snapshot.IsPaused;
         LiveDot.Fill = (Brush)FindResource(snapshot.Status switch
         {
@@ -141,32 +156,10 @@ public partial class CaptureOverlayWindow
 
     private void UpdateLiveButtons()
     {
-        AutoButton.Tag = _liveAuto ? "active" : null;
-        AutoIcon.Data = (Geometry)FindResource(_liveDirection switch
-        {
-            ScrollDirection.Up => "Icon.AutoUp",
-            ScrollDirection.Left => "Icon.AutoLeft",
-            ScrollDirection.Right => "Icon.AutoRight",
-            _ => "Icon.AutoDown",
-        });
         PauseIcon.Data = (Geometry)FindResource(_livePaused ? "Icon.Play" : "Icon.Pause");
         PauseButton.ToolTip = _livePaused ? "Resume (P)" : "Pause (P)";
+        LiveStopButton.ToolTip = _engine?.HasScrolled == true ? "Discard (Esc twice)" : "Back to the area (Esc)";
     }
-
-    private void SetAuto(bool on)
-    {
-        _liveAuto = on;
-        if (on && _livePaused)
-        {
-            _livePaused = false;
-            _engine?.SetPaused(false);
-        }
-
-        _engine?.SetAuto(on ? _liveDirection : null);
-        UpdateLiveButtons();
-    }
-
-    private void OnAutoToggleClick(object sender, RoutedEventArgs e) => SetAuto(!_liveAuto);
 
     private void OnPauseClick(object sender, RoutedEventArgs e) => TogglePause();
 
@@ -177,32 +170,30 @@ public partial class CaptureOverlayWindow
         UpdateLiveButtons();
     }
 
-    private async void OnFinishClick(object sender, RoutedEventArgs e) => await FinishLiveAsync();
+    private async void OnFinishClick(object sender, RoutedEventArgs e) => await FinishLiveAsync("the Done button");
+
+    /// <summary>The bar's close button: back to the area while nothing was captured, otherwise discard.</summary>
+    private void OnLiveStopClick(object sender, RoutedEventArgs e)
+    {
+        if (_engine?.HasScrolled == true)
+        {
+            _coordinator.Cancel();
+        }
+        else
+        {
+            ReturnToSelection();
+        }
+    }
 
     private bool HandleLiveKey(Key key, bool isRepeat)
     {
         switch (key)
         {
-            case Key.Escape when _panAnchor is not null:
-                EndPan(); // Esc first stops middle-click scrolling
-                return true;
             case Key.Escape:
-                if (DateTime.UtcNow < _escapeArmedUntil || _engine?.HasScrolled != true)
-                {
-                    _coordinator.Cancel();
-                }
-                else
-                {
-                    _escapeArmedUntil = DateTime.UtcNow + EscapeConfirmWindow;
-                    LiveStatus.Text = "Press Esc again to discard, or Enter to keep it.";
-                }
-
+                HandleLiveEscape();
                 return true;
             case Key.Enter:
-                _ = FinishLiveAsync();
-                return true;
-            case Key.Space:
-                SetAuto(!_liveAuto);
+                _ = FinishLiveAsync("Enter");
                 return true;
             case Key.P:
                 TogglePause();
@@ -214,133 +205,113 @@ public partial class CaptureOverlayWindow
         }
     }
 
-    private async Task FinishLiveAsync()
+    private void HandleLiveEscape()
     {
-        if (_engine is null || _mode == OverlayMode.Finishing)
+        switch (OverlayInput.ForEscape(InputState))
+        {
+            case EscapeAction.ReturnToSelection:
+                ReturnToSelection();
+                break;
+            case EscapeAction.ArmDiscard:
+                _escapeArmedUntil = DateTime.UtcNow + EscapeConfirmWindow;
+                LiveStatus.Text = "Press Esc again to discard, or Enter to keep it.";
+                break;
+            default:
+                _coordinator.Cancel();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Stops a scrolling capture that hasn't captured anything yet: the area, what was drawn on it and the tool
+    /// all come back, as before scrolling.
+    /// </summary>
+    private void ReturnToSelection()
+    {
+        if (_mode != OverlayMode.Live)
         {
             return;
         }
 
+        StopEngineQuietly();
+        _escapeArmedUntil = default;
+        _appliedRegionKey = string.Empty;
+        if (_hwnd != IntPtr.Zero)
+        {
+            WindowRegion.Clear(_hwnd); // the frozen picture covers the area again
+            if (!_visibleToScreenshots)
+            {
+                WindowRegion.ExcludeFromCapture(_hwnd, false);
+            }
+        }
+
+        _mode = OverlayMode.Selected;
+        Log.Info("Scrolling capture stopped before anything was captured; back to the selected area.");
+        ResumeTools();
+        LayoutChrome();
+    }
+
+    /// <summary>Stops the engine without waiting for its thread; its result is not needed.</summary>
+    private void StopEngineQuietly()
+    {
+        StopDirectInput();
+        var engine = _engine;
+        _engine = null;
+        PreviewImage.Source = null;
+        _livePaused = false;
+        if (engine is null)
+        {
+            return;
+        }
+
+        engine.Cancel();
+        _ = Task.Run(engine.Dispose); // its thread may take a moment to notice; don't hold up the window
+    }
+
+    /// <param name="trigger">What finished it (Enter or the Done button), for the log.</param>
+    private async Task FinishLiveAsync(string trigger)
+    {
+        if (_engine is not { } engine || _mode == OverlayMode.Finishing)
+        {
+            return;
+        }
+
+        Log.Info($"Finishing the scrolling capture ({trigger}).");
         StopDirectInput();
         _mode = OverlayMode.Finishing;
-        LiveStatus.Text = "Finishing — putting the screenshot together…";
+        LiveStatus.Text = "Finishing — putting the screenshot together…  (Esc cancels)";
         LiveDot.Visibility = Visibility.Collapsed;
         FinishSpinner.Visibility = Visibility.Visible;
-        PixelBuffer? image;
         try
         {
-            image = await _engine.FinishAsync();
+            var capture = await engine.FinishAsync();
+            if (_closed)
+            {
+                return; // cancelled meanwhile (Esc): the overlay is gone and nothing should open
+            }
+
+            if (capture is null)
+            {
+                _coordinator.Fail("Nothing was captured yet, so there was no screenshot to open.");
+                return;
+            }
+
+            // What was drawn before scrolling moves onto the long screenshot with its content, and the editor picks
+            // up the tool that was in use.
+            var document = AnnotationTransfer.OntoStitched(Document, _selection, capture.Image, capture.Placement);
+            var start = new EditorStart(_options, _pausedTool?.Tool ?? EditorTool.Select);
+            _coordinator.Complete(new CaptureResult(document, CaptureAction.Edit, ToScreen(_selection), start));
         }
-        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException or ArgumentException or ObjectDisposedException)
+        catch (Exception ex)
         {
+            // Whatever went wrong while putting it together, the full-screen overlay must never stay stuck on top:
+            // log it, close the overlay and tell the user.
             Log.Error("The scrolling capture could not be put together.", ex);
-            _coordinator.Fail("The scrolling capture couldn't be put together. Details were written to the log."); // never leave the overlay stuck on top
-            return;
+            if (!_closed)
+            {
+                _coordinator.Fail("The scrolling capture couldn't be put together. Details were written to the log.");
+            }
         }
-
-        if (image is null)
-        {
-            _coordinator.Fail("Nothing was captured yet, so there was no screenshot to open.");
-            return;
-        }
-
-        _coordinator.Complete(new CaptureResult(image, CopyOnly: false, ToScreen(_selection)));
-    }
-
-    private void OnTabMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not Border tab || !Enum.TryParse<ScrollDirection>(tab.Tag as string, out var direction))
-        {
-            return;
-        }
-
-        e.Handled = true;
-        if (_mode == OverlayMode.Selected)
-        {
-            StartLive(direction, autoStart: false);
-        }
-
-        if (_mode != OverlayMode.Live || direction.Axis() != _liveAxis || _engine is null)
-        {
-            return;
-        }
-
-        _liveDirection = direction;
-        if (_liveAuto)
-        {
-            SetAuto(false);
-        }
-
-        UpdateLiveButtons();
-        _dragTab = tab;
-        _dragDirection = direction;
-        _dragStart = e.GetPosition(this);
-        _dragStartedAt = DateTime.UtcNow;
-        _dragMoved = false;
-        tab.CaptureMouse();
-    }
-
-    private void OnTabMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_dragTab is null || !ReferenceEquals(sender, _dragTab) || e.LeftButton != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        var position = e.GetPosition(this);
-        double distance = _dragDirection switch
-        {
-            ScrollDirection.Down => position.Y - _dragStart.Y,
-            ScrollDirection.Up => _dragStart.Y - position.Y,
-            ScrollDirection.Right => position.X - _dragStart.X,
-            _ => _dragStart.X - position.X,
-        };
-        if (distance > DragThreshold)
-        {
-            _dragMoved = true;
-        }
-
-        // The handle stretches outward with the drag; further = faster scrolling.
-        double offset = Math.Clamp(distance, 0, 80);
-        _dragTab.RenderTransform = _dragDirection switch
-        {
-            ScrollDirection.Down => new TranslateTransform(0, offset),
-            ScrollDirection.Up => new TranslateTransform(0, -offset),
-            ScrollDirection.Right => new TranslateTransform(offset, 0),
-            _ => new TranslateTransform(-offset, 0),
-        };
-        _engine?.SetDrive(_dragDirection, ScrollPacer.SpeedFromDrag(distance));
-    }
-
-    private void OnTabMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_dragTab is null)
-        {
-            return;
-        }
-
-        bool wasClick = !_dragMoved && DateTime.UtcNow - _dragStartedAt < ClickMaxDuration;
-        var direction = _dragDirection;
-        _dragTab.ReleaseMouseCapture(); // raises LostMouseCapture → EndTabDrag
-        EndTabDrag();
-        if (wasClick)
-        {
-            _engine?.RequestStep(direction);
-        }
-
-        e.Handled = true;
-    }
-
-    private void EndTabDrag()
-    {
-        if (_dragTab is null)
-        {
-            return;
-        }
-
-        _dragTab.RenderTransform = Transform.Identity;
-        _dragTab = null;
-        _engine?.SetDrive(_dragDirection, 0);
     }
 
     private void DisposeEngine()

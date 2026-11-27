@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
+using DynamicScreenshot.Core.Capture;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 using static DynamicScreenshot.App.Interop.NativeMethods;
@@ -11,22 +12,28 @@ using static DynamicScreenshot.App.Interop.NativeMethods;
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// The capture surface for one monitor. It shows a frozen snapshot, softly blurred and dimmed, with the
-/// hovered or selected area sharp. Behavior is split across partial files:
-/// Selection (picking and adjusting the area), Layout (positioning the controls) and Live (scrolling capture).
+/// The capture surface for one monitor, working like Lightshot: a frozen snapshot, softly blurred and dimmed, where the
+/// user drags out an area, resizes it on the spot, draws on it with the tool bar beside it and finishes from the
+/// action bar under it, or presses Esc to make it all disappear. The mouse wheel or an arrow key turns the area into a
+/// dynamic scrolling capture; the tools pause meanwhile and come back afterwards, and the live preview shows only then.
+/// Behavior is split across partial files: Selection (picking and adjusting the area), Annotate (tools and drawing),
+/// Actions (copy, save, print, text, editor), Layout (positioning the bars), Live (scrolling capture) and
+/// Directions (wheel and arrow keys). Who gets which input is decided by <see cref="OverlayInput"/>.
 /// </summary>
-public partial class CaptureOverlayWindow : Window
+internal partial class CaptureOverlayWindow : Window
 {
     private const double BlurRadiusPerUnit = 1.6;
 
     private readonly CaptureCoordinator _coordinator;
     private readonly PixelBuffer _snapshot;
     private readonly WindowLocator _locator;
+    private readonly AppSettings _settings;
     private readonly bool _visibleToScreenshots = Environment.GetEnvironmentVariable("DS_QA_VISIBLE") == "1";
     private IntPtr _hwnd;
     private double _scale = 1.0;
     private OverlayMode _mode = OverlayMode.Hover;
     private PixelRect _selection;
+    private bool _closed;
 
     internal CaptureOverlayWindow(CaptureCoordinator coordinator, MonitorInfo monitor, PixelBuffer snapshot, WindowLocator locator, AppSettings settings)
     {
@@ -34,6 +41,7 @@ public partial class CaptureOverlayWindow : Window
         Monitor = monitor;
         _snapshot = snapshot;
         _locator = locator;
+        _settings = settings;
         InitializeComponent();
 
         var bitmap = BitmapInterop.ToBitmapSource(snapshot, opaque: true);
@@ -51,8 +59,8 @@ public partial class CaptureOverlayWindow : Window
         DimRect.Opacity = settings.DimOpacity;
 
         CreateHandles();
+        InitializeDrawing(snapshot);
         HookSelectionEvents();
-        HookLiveEvents();
         SourceInitialized += OnSourceInitialized;
         Loaded += (_, _) =>
         {
@@ -61,9 +69,14 @@ public partial class CaptureOverlayWindow : Window
         };
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
-        Deactivated += (_, _) => StopDirectInput(); // a held key or middle-click scroll must not outlive the focus
+        Deactivated += (_, _) =>
+        {
+            StopDirectInput(); // a held arrow key must not outlive the focus
+            CancelPointerGesture(); // nor a press whose release will never arrive here
+        };
         Closed += (_, _) =>
         {
+            _closed = true;
             StopDirectInput();
             DisposeEngine();
         };
@@ -77,6 +90,9 @@ public partial class CaptureOverlayWindow : Window
         Selected,
         Moving,
         Resizing,
+
+        /// <summary>A drawing tool is drawing (mouse held down inside the area).</summary>
+        Annotating,
         Live,
         Finishing,
     }
@@ -84,6 +100,19 @@ public partial class CaptureOverlayWindow : Window
     internal MonitorInfo Monitor { get; }
 
     private PixelRect MonitorArea => new(0, 0, _snapshot.Width, _snapshot.Height);
+
+    /// <summary>The overlay's state as the input rules see it.</summary>
+    private OverlayInputState InputState => new(
+        _mode switch
+        {
+            OverlayMode.Live or OverlayMode.Finishing => OverlayPhase.Live,
+            OverlayMode.Selected or OverlayMode.Moving or OverlayMode.Resizing or OverlayMode.Annotating => OverlayPhase.Selected,
+            _ => OverlayPhase.Choosing,
+        },
+        HasTool: _tool is not null,
+        IsTyping: _textEditor is not null,
+        HasCaptured: _engine?.HasScrolled == true,
+        EscapeArmed: DateTime.UtcNow < _escapeArmedUntil);
 
     internal void FocusOverlay()
     {
@@ -135,6 +164,10 @@ public partial class CaptureOverlayWindow : Window
             element.Width = width;
             element.Height = height;
         }
+
+        // Drawings live in screen pixels, like the selection; the layer shows them at this window's scale.
+        AnnotationLayer.RenderTransform = new ScaleTransform(1 / _scale, 1 / _scale);
+        Surface.ScreenScale = 1 / _scale;
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -148,59 +181,138 @@ public partial class CaptureOverlayWindow : Window
 
         if (_mode == OverlayMode.Finishing)
         {
+            if (key == Key.Escape)
+            {
+                Log.Info("Finishing the scrolling capture was cancelled with Esc.");
+                _coordinator.Cancel(); // a way out even if putting the screenshot together takes long
+            }
+
             e.Handled = true;
             return;
         }
 
-        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        bool selected = _mode == OverlayMode.Selected;
-        switch (key)
+        if (_textEditor is { } box)
         {
-            case Key.Escape:
-                _coordinator.Cancel();
-                e.Handled = true;
-                break;
-            case Key.Enter when selected:
-                CaptureSelection(copyOnly: false);
-                e.Handled = true;
-                break;
-            case Key.C when ctrl && selected:
-                CaptureSelection(copyOnly: true);
-                e.Handled = true;
-                break;
-            case Key.Space when selected:
-                StartLive(ScrollDirection.Down, autoStart: true);
-                e.Handled = true;
-                break;
-            case Key.Left or Key.Right or Key.Up or Key.Down when selected && ctrl:
-                NudgeSelection(key, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1);
-                e.Handled = true;
-                break;
-            case Key.Left or Key.Right or Key.Up or Key.Down when selected:
-                StartTowards(DirectionForKey(key)); // the arrow picks the scrolling direction
-                e.Handled = true;
-                break;
-        }
-    }
+            // Typing: every key belongs to the text (the box's own Enter and Esc finish or cancel it). Right after a
+            // click the box may not have the focus yet; Enter and Esc still go to the text then, not to the overlay.
+            if (!box.IsKeyboardFocusWithin)
+            {
+                e.Handled = HandleKeyBeforeTextFocus(box, key);
+            }
 
-    private void CaptureSelection(bool copyOnly)
-    {
-        var area = _selection.Intersect(MonitorArea);
-        if (area.IsEmpty)
-        {
             return;
         }
 
-        _coordinator.Complete(new CaptureResult(_snapshot.Crop(area), copyOnly, ToScreen(area)));
+        e.Handled = key == Key.Escape ? HandleEscape() : HandleSelectionKey(e, key);
     }
 
-    private void OnCaptureClick(object sender, RoutedEventArgs e) => CaptureSelection(copyOnly: false);
+    private bool HandleKeyBeforeTextFocus(System.Windows.Controls.TextBox box, Key key)
+    {
+        switch (key)
+        {
+            case Key.Escape:
+                CancelTextEditing();
+                return true;
+            case Key.Enter:
+                CommitTextEditing();
+                return true;
+            default:
+                box.Focus(); // the following keys go straight into the text
+                return true;
+        }
+    }
 
-    private void OnCopyClick(object sender, RoutedEventArgs e) => CaptureSelection(copyOnly: true);
+    private bool HandleEscape()
+    {
+        if (OptionsCard.IsVisible)
+        {
+            CloseOptions(); // first Esc closes the open option panel, as a menu would
+            return true;
+        }
 
-    private void OnScrollCaptureClick(object sender, RoutedEventArgs e) => StartLive(ScrollDirection.Down, autoStart: true);
+        switch (OverlayInput.ForEscape(InputState))
+        {
+            case EscapeAction.CancelText:
+                CancelTextEditing();
+                break;
+            case EscapeAction.DropTool:
+                DropTool();
+                break;
+            default:
+                _coordinator.Cancel();
+                break;
+        }
 
-    private void OnCancelClick(object sender, RoutedEventArgs e) => _coordinator.Cancel();
+        return true;
+    }
+
+    private bool HandleSelectionKey(KeyEventArgs e, Key key)
+    {
+        if (_mode != OverlayMode.Selected)
+        {
+            return false;
+        }
+
+        var modifiers = Keyboard.Modifiers;
+        if (modifiers.HasFlag(ModifierKeys.Control))
+        {
+            return HandleControlKey(key, modifiers.HasFlag(ModifierKeys.Shift));
+        }
+
+        switch (key)
+        {
+            case Key.Enter:
+                OpenInEditor();
+                return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down when OverlayInput.StartsScroll(InputState):
+                StartTowards(DirectionForKey(key)); // the arrow picks the scrolling direction
+                return true;
+            case Key.Delete or Key.Back:
+                return _tool?.OnKeyDown(e) == true; // removes the mark picked with Select
+        }
+
+        if (modifiers == ModifierKeys.None && OverlayInput.AcceptsToolShortcuts(InputState) &&
+            OverlayToolCatalog.ForKey(key, _settings.HiddenTools) is { } info)
+        {
+            ActivateTool(info);
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool HandleControlKey(Key key, bool shift)
+    {
+        switch (key)
+        {
+            case Key.C when shift:
+                CopyText();
+                return true;
+            case Key.C:
+                CopyToClipboard();
+                return true;
+            case Key.S:
+                SaveAs();
+                return true;
+            case Key.P:
+                Print();
+                return true;
+            case Key.Z when shift:
+                Redo();
+                return true;
+            case Key.Z:
+                Undo();
+                return true;
+            case Key.Y:
+                Redo();
+                return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down:
+                NudgeSelection(key, shift ? 10 : 1);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     // ---- coordinate helpers (selection is kept in monitor-local physical pixels) ----
     private Rect ToDip(PixelRect area) => new(area.X / _scale, area.Y / _scale, area.Width / _scale, area.Height / _scale);

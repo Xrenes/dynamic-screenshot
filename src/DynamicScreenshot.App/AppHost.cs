@@ -6,6 +6,7 @@ using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.App.Settings;
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
@@ -16,7 +17,7 @@ namespace DynamicScreenshot.App;
 /// notification area: its windows have no taskbar buttons (unless chosen in Settings), and a left-click on the
 /// icon brings open editors back, or, with none open, shows Settings (or starts a capture, if chosen).
 /// </summary>
-internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
+internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
 {
     private readonly SettingsStore _store;
     private readonly TrayIcon _tray;
@@ -99,9 +100,12 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         }
     }
 
-    internal EditorWindow OpenEditor(PixelBuffer image, PixelRect screenArea)
+    internal EditorWindow OpenEditor(PixelBuffer image, PixelRect screenArea) => OpenEditor(EditorDocument.Create(image), screenArea);
+
+    /// <summary>Opens a screenshot (with anything drawn on it) and carries on with the overlay's tool, if given.</summary>
+    internal EditorWindow OpenEditor(EditorDocument document, PixelRect screenArea, EditorStart? start = null)
     {
-        var editor = new EditorWindow(image, this, screenArea);
+        var editor = new EditorWindow(document, this, screenArea, start);
         editor.HiddenToTray += OnEditorHiddenToTray;
         editor.Closed += (_, _) => _editors.Remove(editor);
         _editors.Add(editor);
@@ -266,27 +270,31 @@ internal sealed class AppHost : IEditorHost, ISettingsHost, IDisposable
         return MessageDialog.Show(unsaved[^1], "Exit Dynamic Screenshot?", message, primary: "Exit", secondary: "Keep editing", danger: true);
     }
 
-    private void OnCaptureCompleted(object? sender, CaptureResult result)
+    /// <summary>
+    /// The overlay closed with a result: open it in the editor (Enter, Done), or carry out the quick action picked on
+    /// the action bar (copy, save, print, copy text).
+    /// </summary>
+    private async void OnCaptureCompleted(object? sender, CaptureResult result)
     {
         try
         {
-            if (result.CopyOnly || Settings.CopyToClipboardOnCapture)
+            if (result.Action != CaptureAction.Edit)
             {
-                ClipboardService.CopyImage(result.Image);
-            }
-
-            if (result.CopyOnly)
-            {
-                Notify("Copied to clipboard", $"{result.Image.Width:N0} × {result.Image.Height:N0} px");
+                await RunQuickActionAsync(result);
                 return;
             }
 
-            OpenEditor(result.Image, result.ScreenArea);
+            if (Settings.CopyToClipboardOnCapture)
+            {
+                await CopyCaptureAsync(result.Document, notify: false);
+            }
+
+            OpenEditor(result.Document, result.ScreenArea, result.Start);
         }
         catch (Exception ex)
         {
-            Log.Error("Could not open the finished capture.", ex);
-            _tray.Notify("Something went wrong", "The capture could not be opened. Details were written to the log.", isWarning: true);
+            Log.Error("Could not finish the capture.", ex);
+            _tray.Notify("Something went wrong", "The capture could not be finished. Details were written to the log.", isWarning: true);
         }
     }
 

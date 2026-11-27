@@ -64,6 +64,8 @@ public sealed class StitchSession
     private int _contentLines;
     private int _leadingTrim;
     private int _trailingTrim;
+    private int _firstHeaderLines;
+    private int _firstFooterLines;
 
     public StitchSession(PixelBuffer firstFrame, StitchAxis axis, StitchSessionOptions? options = null)
     {
@@ -114,6 +116,32 @@ public sealed class StitchSession
     public int OutputWidth => Axis == StitchAxis.Vertical ? OutputCrossLength : OutputLength;
 
     public int OutputHeight => Axis == StitchAxis.Vertical ? OutputLength : OutputCrossLength;
+
+    /// <summary>
+    /// Where the first frame's pixels are in <see cref="Compose"/>'s output, so marks drawn on the area before
+    /// scrolling can move with their content.
+    /// </summary>
+    public FramePlacement FirstFramePlacement
+    {
+        get
+        {
+            var (leading, _) = EffectiveTrim();
+            if (!_initialized)
+            {
+                return FramePlacement.Identity(Axis, FrameLength) with { CrossShift = -leading };
+            }
+
+            int header = _headerPixels?.Height ?? 0;
+            return new FramePlacement(
+                Axis,
+                FrameLength,
+                _firstHeaderLines,
+                _firstFooterLines,
+                BodyShift: header - _contentStart,
+                FooterShift: OutputLength - FrameLength,
+                CrossShift: -leading);
+        }
+    }
 
     public StitchUpdate AddFrame(PixelBuffer frame)
     {
@@ -266,6 +294,8 @@ public sealed class StitchSession
         _contentStart = header;
         _contentEnd = FrameLength - footer;
         _contentLines = body;
+        _firstHeaderLines = header;
+        _firstFooterLines = footer;
         _initialized = true;
     }
 

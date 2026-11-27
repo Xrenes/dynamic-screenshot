@@ -1,13 +1,17 @@
 using System.Windows;
 using System.Windows.Input;
 using DynamicScreenshot.App.Interop;
+using DynamicScreenshot.Core.Capture;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Stitching;
 
 namespace DynamicScreenshot.App.Capture;
 
-/// <summary>Picking a window/panel, drawing, moving and resizing the selection.</summary>
-public partial class CaptureOverlayWindow
+/// <summary>
+/// Picking a window/panel, drawing, moving and resizing the selection, and routing presses to the drawing tools.
+/// Like Lightshot, the area stays adjustable the whole time: its edges resize it even while a tool is picked.
+/// </summary>
+internal partial class CaptureOverlayWindow
 {
     private const double DragThreshold = 4;
     private const double HandleHitRadius = 9;
@@ -20,6 +24,10 @@ public partial class CaptureOverlayWindow
     private IReadOnlyList<WindowCandidate> _candidates = [];
     private int _candidateLevel;
     private PixelRect? _hoverArea;
+    private bool _releasingCapture;
+
+    /// <summary>The selected area, in this monitor's pixels (for the UI tests).</summary>
+    internal PixelRect SelectedArea => _selection;
 
     private enum SelectionHandle
     {
@@ -42,6 +50,7 @@ public partial class CaptureOverlayWindow
             return;
         }
 
+        DropTool();
         _mode = OverlayMode.Hover;
         _selection = default;
         _hoverArea = null;
@@ -60,10 +69,25 @@ public partial class CaptureOverlayWindow
         Root.MouseLeftButtonUp += OnRootMouseUp;
         Root.MouseRightButtonUp += OnRootRightClick;
         Root.MouseWheel += OnRootWheel;
-        Root.PreviewMouseDown += OnRootPreviewMouseDown;
-        Root.PreviewMouseUp += OnRootPreviewMouseUp;
-        Root.LostMouseCapture += (_, _) => EndPan();
-        Hud.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        Root.LostMouseCapture += (_, _) =>
+        {
+            if (!_releasingCapture)
+            {
+                CancelPointerGesture(); // the press ended somewhere we never heard about
+            }
+        };
+
+        // Clicks, right-clicks and wheel turns on the bars belong to the bars, never to the area behind them.
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, Hud })
+        {
+            bar.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            bar.MouseRightButtonUp += (_, e) => e.Handled = true;
+        }
+
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard })
+        {
+            bar.MouseWheel += (_, e) => e.Handled = true;
+        }
     }
 
     private void OnRootMouseDown(object sender, MouseButtonEventArgs e)
@@ -73,24 +97,39 @@ public partial class CaptureOverlayWindow
             return;
         }
 
+        CloseOptions(); // a click anywhere else closes the option panel (the tool stays)
         var position = e.GetPosition(this);
         var handle = _mode == OverlayMode.Selected ? HitHandle(position) : SelectionHandle.None;
-        if (e.ClickCount == 2 && handle == SelectionHandle.Inside)
+        var action = OverlayInput.ForPress(InputState, SpotFor(handle));
+        e.Handled = true;
+        switch (action)
         {
-            CaptureSelection(copyOnly: false);
-            e.Handled = true;
-            return;
+            case PressAction.FinishText:
+                CommitTextEditing();
+                return;
+            case PressAction.Ignore:
+                return;
+            case PressAction.Draw:
+                BeginGesture(e);
+                return;
+            case PressAction.MoveSelection when e.ClickCount == 2:
+                OpenInEditor(); // double-click inside the area, as in many capture tools
+                return;
         }
 
         _pressPoint = position;
         _pressSelection = _selection;
         _anchor = ToPixel(position);
-        switch (handle)
+        switch (action)
         {
-            case SelectionHandle.Inside:
+            case PressAction.MoveSelection:
                 _mode = OverlayMode.Moving;
                 break;
-            case SelectionHandle.None:
+            case PressAction.ResizeSelection:
+                _mode = OverlayMode.Resizing;
+                _activeHandle = handle;
+                break;
+            default:
                 if (_mode == OverlayMode.Selected)
                 {
                     UpdateHover(position); // a plain click outside may pick another window
@@ -98,25 +137,28 @@ public partial class CaptureOverlayWindow
 
                 _mode = OverlayMode.PendingClick;
                 break;
-            default:
-                _mode = OverlayMode.Resizing;
-                _activeHandle = handle;
-                break;
         }
 
         Root.CaptureMouse();
-        e.Handled = true;
+        LayoutChrome();
     }
+
+    private static SelectionSpot SpotFor(SelectionHandle handle) => handle switch
+    {
+        SelectionHandle.None => SelectionSpot.Outside,
+        SelectionHandle.Inside => SelectionSpot.Inside,
+        _ => SelectionSpot.Edge,
+    };
 
     private void OnRootMouseMove(object sender, MouseEventArgs e)
     {
-        var position = e.GetPosition(this);
-        if (_panAnchor is { } anchor)
+        if (IsPressGesture(_mode) && e.LeftButton != MouseButtonState.Pressed)
         {
-            UpdatePan(position, anchor);
+            CancelPointerGesture(); // the button was released without us hearing about it
             return;
         }
 
+        var position = e.GetPosition(this);
         switch (_mode)
         {
             case OverlayMode.Hover:
@@ -135,30 +177,49 @@ public partial class CaptureOverlayWindow
             case OverlayMode.Resizing:
                 ResizeSelection(position);
                 break;
+            case OverlayMode.Annotating:
+                _tool?.OnPointerMove(ImagePoint(e), e);
+                break;
             case OverlayMode.Selected:
-                Cursor = CursorFor(HitHandle(position));
+                UpdateSelectedCursor(position, e);
                 break;
         }
     }
 
+    /// <summary>Resize arrows on the edges; inside, the tool's own cursor (or the move cursor without a tool).</summary>
+    private void UpdateSelectedCursor(Point position, MouseEventArgs e)
+    {
+        var handle = HitHandle(position);
+        if (_tool is null || handle != SelectionHandle.Inside)
+        {
+            Cursor = _tool is not null && handle == SelectionHandle.None ? Cursors.Arrow : CursorFor(handle);
+            return;
+        }
+
+        Cursor = _tool.Cursor;
+        _tool.OnPointerMove(ImagePoint(e), e); // Select shows its own cursor over marks and their handles
+    }
+
     private void OnRootMouseUp(object sender, MouseButtonEventArgs e)
     {
-        Root.ReleaseMouseCapture();
-        switch (_mode)
+        var mode = _mode;
+        if (mode == OverlayMode.Annotating)
         {
+            _mode = OverlayMode.Selected;
+        }
+
+        ReleaseRootCapture();
+        switch (mode)
+        {
+            case OverlayMode.Annotating:
+                _tool?.OnPointerUp(ImagePoint(e), e);
+                LayoutChrome();
+                break;
             case OverlayMode.PendingClick:
                 SelectHoveredCandidate();
                 break;
             case OverlayMode.Drawing:
-                if (_selection.Width >= MinSelectionSize && _selection.Height >= MinSelectionSize)
-                {
-                    EnterSelected();
-                }
-                else
-                {
-                    ResetToHover();
-                }
-
+                FinishNewSelection();
                 break;
             case OverlayMode.Moving or OverlayMode.Resizing:
                 EnterSelected();
@@ -166,9 +227,99 @@ public partial class CaptureOverlayWindow
         }
     }
 
+    private static bool IsPressGesture(OverlayMode mode) =>
+        mode is OverlayMode.PendingClick or OverlayMode.Drawing or OverlayMode.Moving or OverlayMode.Resizing or OverlayMode.Annotating;
+
+    /// <summary>
+    /// The mouse button was let go where this window never heard about it (the capture was taken away, or another
+    /// window got the focus mid-drag). The press ends cleanly instead of leaving the area following the mouse: a move
+    /// or resize keeps the area where it got to, a new area is kept if it is big enough (otherwise the previous one
+    /// comes back), and an unfinished mark is dropped.
+    /// </summary>
+    private void CancelPointerGesture()
+    {
+        var mode = _mode;
+        if (!IsPressGesture(mode))
+        {
+            return;
+        }
+
+        if (mode == OverlayMode.Annotating)
+        {
+            _mode = OverlayMode.Selected;
+            ShowPreview(null);
+        }
+
+        ReleaseRootCapture();
+        switch (mode)
+        {
+            case OverlayMode.Moving or OverlayMode.Resizing:
+                EnterSelected();
+                break;
+            case OverlayMode.Drawing:
+                FinishNewSelection();
+                break;
+            case OverlayMode.PendingClick:
+                RestorePressSelection();
+                break;
+            default:
+                LayoutChrome();
+                break;
+        }
+    }
+
+    /// <summary>Lets go of the mouse on purpose (not a lost capture).</summary>
+    private void ReleaseRootCapture()
+    {
+        if (!Root.IsMouseCaptured)
+        {
+            return;
+        }
+
+        _releasingCapture = true;
+        try
+        {
+            Root.ReleaseMouseCapture();
+        }
+        finally
+        {
+            _releasingCapture = false;
+        }
+    }
+
+    /// <summary>A dragged-out area is kept if it is big enough; a slip of a few pixels brings the previous area back.</summary>
+    private void FinishNewSelection()
+    {
+        if (_selection.Width >= MinSelectionSize && _selection.Height >= MinSelectionSize)
+        {
+            EnterSelected();
+        }
+        else
+        {
+            RestorePressSelection();
+        }
+    }
+
+    private void RestorePressSelection()
+    {
+        if (_pressSelection.IsEmpty)
+        {
+            ResetToHover();
+            return;
+        }
+
+        _selection = _pressSelection;
+        EnterSelected();
+    }
+
+    /// <summary>Right-click puts a picked tool down; without one it lets go of the area (and, with no area, closes).</summary>
     private void OnRootRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (_mode == OverlayMode.Selected)
+        if (_mode == OverlayMode.Selected && _tool is not null)
+        {
+            DropTool();
+        }
+        else if (_mode == OverlayMode.Selected)
         {
             ResetToHover();
             UpdateHover(e.GetPosition(this));
@@ -182,8 +333,9 @@ public partial class CaptureOverlayWindow
     }
 
     /// <summary>
-    /// Mouse wheel: with an area selected (or capturing), scrolls that way (Shift = sideways); while hovering,
-    /// switches between an inner panel and its whole window.
+    /// Mouse wheel: with an area selected (or capturing), scrolls that way (Shift = sideways), even with a tool picked
+    /// (the tool pauses); Ctrl + wheel changes the tool's size. While hovering, switches between an inner panel and
+    /// its whole window.
     /// </summary>
     private void OnRootWheel(object sender, MouseWheelEventArgs e)
     {
@@ -194,6 +346,12 @@ public partial class CaptureOverlayWindow
             if (notch == 0)
             {
                 return; // part of a notch (high-resolution wheel or touchpad): wait for the rest
+            }
+
+            if (_mode == OverlayMode.Selected && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                ResizeActiveTool(notch);
+                return;
             }
 
             bool sideways = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);

@@ -17,6 +17,9 @@ internal enum EngineStatus
     Failed,
 }
 
+/// <summary>The stitched screenshot, and where the area as it was when scrolling started ended up in it.</summary>
+internal sealed record StitchedCapture(PixelBuffer Image, FramePlacement Placement);
+
 /// <summary>Progress report from the engine (raised on the engine thread; the preview bitmap is frozen).</summary>
 internal sealed record EngineSnapshot(
     EngineStatus Status,
@@ -47,7 +50,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private const int MaxStalls = 2;
     private const int MaxFailures = 3;
     private const double SmallChangeFraction = 0.08;
-    private const string IdleMessage = "Scroll inside the area, use the arrow keys, drag an arrow, or press Auto.";
+    private const string IdleMessage = "Scroll with the mouse wheel or the arrow keys. Enter when done.";
 
     private readonly PixelRect _area;
     private readonly StitchAxis _axis;
@@ -56,7 +59,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private readonly Thread _thread;
     private readonly object _gate = new();
     private readonly AutoResetEvent _wake = new(false);
-    private readonly TaskCompletionSource<PixelBuffer?> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<StitchedCapture?> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Queue<ScrollDirection> _steps = new();
 
     // Commands from the UI thread (guarded by _gate).
@@ -169,7 +172,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
     }
 
     /// <summary>Stops and returns the stitched screenshot (or null if nothing could be captured).</summary>
-    public Task<PixelBuffer?> FinishAsync()
+    public Task<StitchedCapture?> FinishAsync()
     {
         _stopRequested = true;
         _wake.Set();
@@ -238,7 +241,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
             }
 
             AbsorbFinalChange(grabber);
-            _result.TrySetResult(_session.Compose());
+            _result.TrySetResult(new StitchedCapture(_session.Compose(), _session.FirstFramePlacement));
         }
         catch (Exception ex)
         {
@@ -680,11 +683,11 @@ internal sealed class ScrollCaptureEngine : IDisposable
         return BitmapInterop.ToBitmapSource(small, opaque: true);
     }
 
-    private PixelBuffer? TryCompose()
+    private StitchedCapture? TryCompose()
     {
         try
         {
-            return _session?.Compose();
+            return _session is { } session ? new StitchedCapture(session.Compose(), session.FirstFramePlacement) : null;
         }
         catch (OutOfMemoryException ex)
         {

@@ -28,6 +28,31 @@ public static class ExportFormatExtensions
 
 public static class ExportFileNames
 {
+    /// <summary>The format a file name asks for by its extension (.png, .jpg/.jpeg, .pdf), or <paramref name="fallback"/>.</summary>
+    public static ExportFormat FormatFromPath(string path, ExportFormat fallback)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return TryFormatFromPath(path) ?? fallback;
+    }
+
+    /// <summary>
+    /// Where to save, and as what: a name whose extension names a format we write keeps it (and that format wins);
+    /// any other name gets the chosen format's extension added, so a file never holds one format under another's name.
+    /// </summary>
+    public static (string Path, ExportFormat Format) WithKnownExtension(string path, ExportFormat chosen)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return TryFormatFromPath(path) is { } named ? (path, named) : (path + chosen.FileExtension(), chosen);
+    }
+
+    private static ExportFormat? TryFormatFromPath(string path) => Path.GetExtension(path).ToUpperInvariant() switch
+    {
+        ".PNG" => ExportFormat.Png,
+        ".JPG" or ".JPEG" => ExportFormat.Jpeg,
+        ".PDF" => ExportFormat.Pdf,
+        _ => null,
+    };
+
     /// <summary>Default file name, e.g. <c>screenshot-20261118-143005.png</c>.</summary>
     public static string Suggest(DateTime timestamp, ExportFormat format) =>
         $"screenshot-{timestamp:yyyyMMdd-HHmmss}{format.FileExtension()}";

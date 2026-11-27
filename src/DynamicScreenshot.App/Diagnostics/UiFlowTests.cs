@@ -41,59 +41,6 @@ internal static partial class UiFlowTests
             : (false, "Alt + S registered but the key press never arrived.");
     }
 
-    public static async Task<(bool Passed, string Details)> OverlaySelectionAsync(string folder)
-    {
-        var check = new Checklist();
-        var primary = Monitors.GetAll().FirstOrDefault(m => m.IsPrimary);
-        if (primary is null)
-        {
-            return (false, "No primary display was found.");
-        }
-
-        // The selection, its controls and the saved picture all sit on a test backdrop of our own, so this
-        // test never selects or saves what is on the user's screen.
-        var screen = primary.Bounds;
-        var stage = new PixelRect(screen.X + 220, screen.Y + 130, 560, 480);
-        var backdrop = ShowBackdrop(stage, primary.Scale);
-        var coordinator = new CaptureCoordinator();
-        try
-        {
-            await Task.Delay(300);
-            CaptureResult? result = null;
-            coordinator.Completed += (_, r) => result = r;
-            coordinator.Start(new AppSettings());
-            await Task.Delay(700);
-
-            var overlay = Overlays().FirstOrDefault(o => o.Monitor.IsPrimary);
-            check.Expect(overlay is not null, "overlay opens on the primary display");
-            if (overlay is null)
-            {
-                return check.Result(string.Empty);
-            }
-
-            await InputDriver.DragAsync(new Point(screen.X + 300, screen.Y + 200), new Point(screen.X + 700, screen.Y + 500));
-            Save(ScreenCapture.Capture(stage), folder, "ui-overlay-selected.png");
-            check.Expect(overlay.Hud.IsVisible, "capture controls appear after selecting");
-            check.Expect(overlay.TabDown.IsVisible && overlay.TabRight.IsVisible, "extension handles appear around the selection");
-            check.Expect(overlay.SizeText.Text == "400 × 300", $"size label shows 400 × 300 (shows '{overlay.SizeText.Text}')");
-
-            await InputDriver.KeysAsync(InputDriver.Enter);
-            await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
-            check.Expect(result is { CopyOnly: false, Image.Width: 400, Image.Height: 300 }, $"Enter captures exactly the selection (got {result?.Image.Width}×{result?.Image.Height})");
-            check.Expect(!Overlays().Any(o => o.IsVisible), "overlay closes after capturing");
-            return check.Result("blurred overlay, drag-select, size label, controls, extension handles and Enter-to-capture.");
-        }
-        finally
-        {
-            if (coordinator.IsActive)
-            {
-                coordinator.Cancel();
-            }
-
-            backdrop.Close();
-        }
-    }
-
     /// <summary>A plain window of our own (placed in physical pixels) for the overlay test to select on.</summary>
     private static Window ShowBackdrop(PixelRect area, double scale)
     {
@@ -157,12 +104,17 @@ internal static partial class UiFlowTests
             var overlay = Overlays().First(o => o.Monitor.Bounds.Contains(area.X + 5, area.Y + 5));
             check.Expect(overlay.SizeText.Text == $"{area.Width} × {area.Height}", "the other app's page area is selected");
 
-            await InputDriver.KeysAsync(InputDriver.Space); // start scrolling capture (auto)
-            bool ended = await WaitUntil(() => overlay.LiveStatus.Text.Contains("Reached the end", StringComparison.Ordinal), TimeSpan.FromSeconds(90));
-            check.Expect(ended, $"auto-scroll reaches the end (status: '{overlay.LiveStatus.Text}')");
+            await InputDriver.KeysAsync(InputDriver.Down); // ↓ starts the scrolling capture; holding it keeps scrolling
+            check.Expect(await WaitUntil(() => overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), "↓ starts the scrolling capture");
+            bool ended = await ScrollToEndAsync(overlay, TimeSpan.FromSeconds(90));
+            check.Expect(ended, $"holding ↓ reaches the end (status: '{overlay.LiveStatus.Text}')");
             check.Expect(overlay.PreviewCard.IsVisible && overlay.PreviewImage.Source is not null, "live preview shows the growing screenshot");
 
-            await InputDriver.KeysAsync(InputDriver.Enter); // Done
+            if (overlay.IsCapturingLive && HasForeground(overlay))
+            {
+                await InputDriver.KeysAsync(InputDriver.Enter); // Done (only while the overlay is there to take it)
+            }
+
             await WaitUntil(() => result is not null, TimeSpan.FromSeconds(10));
             if (result is null)
             {
@@ -174,7 +126,7 @@ internal static partial class UiFlowTests
             double scale = Monitors.FromPoint(Monitors.GetAll(), area.X, area.Y).Scale;
             var (rowsOk, rowDetails) = ScrollFixtureWindow.VerifyVertical(result.Image, scale);
             check.Expect(rowsOk, rowDetails);
-            return check.Result($"selected another app with the mouse, Space started scrolling capture, Enter finished: {result.Image.Width}×{result.Image.Height} px. {rowDetails}");
+            return check.Result($"selected another app with the mouse, ↓ started the scrolling capture and held ↓ scrolled to the end, Enter finished: {result.Image.Width}×{result.Image.Height} px. {rowDetails}");
         }
         finally
         {
@@ -250,10 +202,14 @@ internal static partial class UiFlowTests
                 await Task.Delay(700);
                 await InputDriver.DragAsync(new Point(area.X, area.Y), new Point(area.Right, area.Bottom));
                 var overlay = Overlays().First(o => o.Monitor.Bounds.Contains(area.X + 5, area.Y + 5));
-                await InputDriver.KeysAsync(InputDriver.Space);
-                bool ended = await WaitUntil(() => overlay.LiveStatus.Text.Contains("Reached the end", StringComparison.Ordinal), TimeSpan.FromSeconds(90));
+                await InputDriver.KeysAsync(InputDriver.Down);
+                bool ended = await ScrollToEndAsync(overlay, TimeSpan.FromSeconds(90));
                 string status = overlay.LiveStatus.Text;
-                await InputDriver.KeysAsync(InputDriver.Enter);
+                if (overlay.IsCapturingLive && HasForeground(overlay))
+                {
+                    await InputDriver.KeysAsync(InputDriver.Enter);
+                }
+
                 await WaitUntil(() => result is not null, TimeSpan.FromSeconds(10));
                 if (result is null)
                 {

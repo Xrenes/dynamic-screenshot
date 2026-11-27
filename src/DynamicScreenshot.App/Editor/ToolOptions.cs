@@ -33,6 +33,28 @@ internal static class Palette
     public static IReadOnlyList<ArgbColor> Redaction { get; } = [Black, White, Gray];
 }
 
+/// <summary>How a new editor starts: the options and the tool carried over from the capture overlay.</summary>
+internal sealed record EditorStart(ToolOptions Options, EditorTool Tool);
+
+/// <summary>The range a thickness or size slider covers, and how much one mouse-wheel notch changes it.</summary>
+internal readonly record struct SizeRange(double Minimum, double Maximum, double Step)
+{
+    public double Clamp(double value) => Math.Clamp(Math.Round(value), Minimum, Maximum);
+}
+
+/// <summary>The thickness and size ranges shared by the option panels and the Ctrl + wheel shortcut.</summary>
+internal static class ToolSizes
+{
+    public static readonly SizeRange Pen = new(1, 24, 1);
+    public static readonly SizeRange Highlighter = new(6, 48, 2);
+    public static readonly SizeRange Arrow = new(1, 16, 1);
+    public static readonly SizeRange Shape = new(1, 16, 1);
+    public static readonly SizeRange Text = new(10, 96, 2);
+    public static readonly SizeRange Step = new(18, 72, 2);
+    public static readonly SizeRange Stamp = new(20, 120, 4);
+    public static readonly SizeRange Blur = new(2, 40, 2);
+}
+
 /// <summary>Per-tool styling used for new annotations. Immutable; the editor swaps in updated copies.</summary>
 internal sealed record ToolOptions
 {
@@ -123,7 +145,8 @@ internal sealed record ToolOptions
         };
     }
 
-    private ToolOptions WithColor(ArgbColor color) => this with
+    /// <summary>One color for the pen, line and shapes, arrow, text and steps (Lightshot's single color).</summary>
+    public ToolOptions WithColor(ArgbColor color) => this with
     {
         PenColor = color,
         ArrowColor = color,
@@ -131,4 +154,50 @@ internal sealed record ToolOptions
         TextColor = color,
         StepColor = color,
     };
+
+    /// <summary>The color the tool draws with (the pen's for tools without a color of their own).</summary>
+    public ArgbColor ColorFor(EditorTool tool) => tool switch
+    {
+        EditorTool.Highlighter => HighlighterColor,
+        EditorTool.Arrow => ArrowColor,
+        EditorTool.Shape => ShapeColor,
+        EditorTool.Text => TextColor,
+        EditorTool.Step => StepColor,
+        EditorTool.Stamp => StampColor,
+        EditorTool.Redact => RedactColor,
+        _ => PenColor,
+    };
+
+    /// <summary>
+    /// Makes the tool's line thicker or its size bigger (positive notches) or the opposite, within the ranges the
+    /// option panels use. Tools without a size are returned unchanged.
+    /// </summary>
+    public ToolOptions Resized(EditorTool tool, int notches) => tool switch
+    {
+        EditorTool.Pen => this with { PenThickness = Grow(ToolSizes.Pen, PenThickness, notches) },
+        EditorTool.Highlighter => this with { HighlighterThickness = Grow(ToolSizes.Highlighter, HighlighterThickness, notches) },
+        EditorTool.Arrow => this with { ArrowThickness = Grow(ToolSizes.Arrow, ArrowThickness, notches) },
+        EditorTool.Shape => this with { ShapeThickness = Grow(ToolSizes.Shape, ShapeThickness, notches) },
+        EditorTool.Text => this with { FontSize = Grow(ToolSizes.Text, FontSize, notches) },
+        EditorTool.Step => this with { StepSize = Grow(ToolSizes.Step, StepSize, notches) },
+        EditorTool.Stamp => this with { StampSize = Grow(ToolSizes.Stamp, StampSize, notches) },
+        EditorTool.Blur => this with { BlurStrength = (int)Grow(ToolSizes.Blur, BlurStrength, notches) },
+        _ => this,
+    };
+
+    /// <summary>The thickness or size <see cref="Resized"/> changes, or null for tools without one.</summary>
+    public double? SizeOf(EditorTool tool) => tool switch
+    {
+        EditorTool.Pen => PenThickness,
+        EditorTool.Highlighter => HighlighterThickness,
+        EditorTool.Arrow => ArrowThickness,
+        EditorTool.Shape => ShapeThickness,
+        EditorTool.Text => FontSize,
+        EditorTool.Step => StepSize,
+        EditorTool.Stamp => StampSize,
+        EditorTool.Blur => BlurStrength,
+        _ => null,
+    };
+
+    private static double Grow(SizeRange range, double value, int notches) => range.Clamp(value + (range.Step * notches));
 }

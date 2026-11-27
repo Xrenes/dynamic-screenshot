@@ -34,12 +34,23 @@ public sealed class CaptureFlowTests
     }
 
     [Fact]
-    public void EditorTools_AppearOnlyAfterCompletion()
+    public void EditorTools_AppearOnTheSelectedArea_AndAfterCompletion()
     {
         foreach (var state in Enum.GetValues<CaptureState>())
         {
-            Assert.Equal(state == CaptureState.Completed, CaptureFlow.ShowsEditorTools(state));
+            bool expected = state is CaptureState.RegionSelected or CaptureState.Completed;
+            Assert.Equal(expected, CaptureFlow.ShowsEditorTools(state));
         }
+    }
+
+    [Theory]
+    [InlineData(CaptureState.Live)]
+    [InlineData(CaptureState.Paused)]
+    public void StoppingTheScrollingCapture_GoesBackToTheSelectedArea(CaptureState state)
+    {
+        Assert.Equal(CaptureState.RegionSelected, CaptureFlow.Next(state, CaptureTrigger.StopLive));
+        Assert.True(CaptureFlow.ToolsPaused(state));
+        Assert.False(CaptureFlow.ToolsPaused(CaptureState.RegionSelected));
     }
 
     [Fact]

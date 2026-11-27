@@ -24,8 +24,6 @@ internal static class InputDriver
     public const int Notch = 120;
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
-    private const uint MiddleDown = 0x0020;
-    private const uint MiddleUp = 0x0040;
     private const uint Wheel = 0x0800;
     private const uint HorizontalWheel = 0x1000;
     private const uint KeyUp = 0x0002;
@@ -98,24 +96,6 @@ internal static class InputDriver
             keybd_event(Shift, 0, KeyUp, UIntPtr.Zero);
         }
 
-        await Task.Delay(220);
-    }
-
-    /// <summary>Presses the middle button at <paramref name="from"/>, moves to <paramref name="to"/>, waits, then releases.</summary>
-    public static async Task MiddleDragAsync(Point from, Point to, TimeSpan hold, int steps = 10)
-    {
-        MoveTo(from);
-        await Task.Delay(110);
-        mouse_event(MiddleDown, 0, 0, 0, UIntPtr.Zero);
-        await Task.Delay(70);
-        for (int i = 1; i <= steps; i++)
-        {
-            MoveTo(new Point(from.X + ((to.X - from.X) * i / steps), from.Y + ((to.Y - from.Y) * i / steps)));
-            await Task.Delay(18);
-        }
-
-        await Task.Delay(hold);
-        mouse_event(MiddleUp, 0, 0, 0, UIntPtr.Zero);
         await Task.Delay(220);
     }
 
