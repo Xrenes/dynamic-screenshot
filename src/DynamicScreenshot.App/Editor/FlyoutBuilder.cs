@@ -21,42 +21,42 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         EditorTool.Pen => Panel(
             "Pen",
             Colors(Palette.Markup, o => o.PenColor, (o, c) => o with { PenColor = c }),
-            Slider("Thickness", 1, 24, o => o.PenThickness, (o, v) => o with { PenThickness = v })),
+            Slider("Thickness", ToolSizes.Pen, o => o.PenThickness, (o, v) => o with { PenThickness = v })),
         EditorTool.Highlighter => Panel(
             "Highlighter",
             Colors(Palette.Highlight, o => o.HighlighterColor, (o, c) => o with { HighlighterColor = c }),
-            Slider("Thickness", 6, 48, o => o.HighlighterThickness, (o, v) => o with { HighlighterThickness = v }),
+            Slider("Thickness", ToolSizes.Highlighter, o => o.HighlighterThickness, (o, v) => o with { HighlighterThickness = v }),
             Note("Hold Shift for a straight line.")),
         EditorTool.Arrow => Panel(
             "Arrow",
             Colors(Palette.Markup, o => o.ArrowColor, (o, c) => o with { ArrowColor = c }),
-            Slider("Thickness", 1, 16, o => o.ArrowThickness, (o, v) => o with { ArrowThickness = v }),
+            Slider("Thickness", ToolSizes.Arrow, o => o.ArrowThickness, (o, v) => o with { ArrowThickness = v }),
             Segments([("One head", false), ("Both ends", true)], o => o.ArrowDoubleHeaded, (o, v) => o with { ArrowDoubleHeaded = v }),
             Toggle("Dashed", o => o.ArrowDashed, (o, v) => o with { ArrowDashed = v })),
         EditorTool.Shape => Panel(
             "Shape",
             Segments([("Rectangle", ShapeChoice.Rectangle), ("Ellipse", ShapeChoice.Ellipse), ("Line", ShapeChoice.Line)], o => o.Shape, (o, v) => o with { Shape = v }),
             Colors(Palette.Markup, o => o.ShapeColor, (o, c) => o with { ShapeColor = c }),
-            Slider("Thickness", 1, 16, o => o.ShapeThickness, (o, v) => o with { ShapeThickness = v }),
+            Slider("Thickness", ToolSizes.Shape, o => o.ShapeThickness, (o, v) => o with { ShapeThickness = v }),
             Toggle("Fill", o => o.ShapeFilled, (o, v) => o with { ShapeFilled = v }),
             Toggle("Dashed", o => o.ShapeDashed, (o, v) => o with { ShapeDashed = v })),
         EditorTool.Text => Panel(
             "Text",
             Colors(Palette.Markup, o => o.TextColor, (o, c) => o with { TextColor = c }),
             Labeled("Font", FontCatalog.CreatePicker(read().TextFont, font => write(read() with { TextFont = font }))),
-            Slider("Size", 10, 96, o => o.FontSize, (o, v) => o with { FontSize = v }),
+            Slider("Size", ToolSizes.Text, o => o.FontSize, (o, v) => o with { FontSize = v }),
             Segments([("Plain", TextStyle.Plain), ("Label", TextStyle.Label), ("Outline", TextStyle.Outline), ("Shadow", TextStyle.Shadow)], o => o.TextStyle, (o, v) => o with { TextStyle = v }),
             Toggle("Bold", o => o.TextBold, (o, v) => o with { TextBold = v }),
             Toggle("Italic", o => o.TextItalic, (o, v) => o with { TextItalic = v })),
         EditorTool.Step => Panel(
             "Numbered step",
             Colors(Palette.Markup, o => o.StepColor, (o, c) => o with { StepColor = c }),
-            Slider("Size", 18, 72, o => o.StepSize, (o, v) => o with { StepSize = v })),
+            Slider("Size", ToolSizes.Step, o => o.StepSize, (o, v) => o with { StepSize = v })),
         EditorTool.Stamp => Panel(
             "Stickers",
             Stamps(),
             Colors(Palette.Stickers, o => o.StampColor, (o, c) => o with { StampColor = c }),
-            Slider("Size", 20, 120, o => o.StampSize, (o, v) => o with { StampSize = v }),
+            Slider("Size", ToolSizes.Stamp, o => o.StampSize, (o, v) => o with { StampSize = v }),
             Note("Click on the screenshot to place the sticker.")),
         EditorTool.Spotlight => Panel(
             "Spotlight",
@@ -66,7 +66,7 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
         EditorTool.Blur => Panel(
             "Blur",
             Segments([("Blur", ObscureMode.Blur), ("Pixelate", ObscureMode.Pixelate)], o => o.BlurMode, (o, v) => o with { BlurMode = v }),
-            Slider("Strength", 2, 40, o => o.BlurStrength, (o, v) => o with { BlurStrength = (int)Math.Round(v) }),
+            Slider("Strength", ToolSizes.Blur, o => o.BlurStrength, (o, v) => o with { BlurStrength = (int)Math.Round(v) }),
             Note("Blur and pixelation can sometimes be undone. Use Redact for passwords and personal data.")),
         EditorTool.Redact => Panel(
             "Redact",
@@ -74,6 +74,12 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
             Note("Covers the area with a solid color. The original pixels are removed from saved files.")),
         _ => null,
     };
+
+    /// <summary>One color for every drawing tool at once (Lightshot's color button, when no tool is picked).</summary>
+    public FrameworkElement BuildColor() => Panel(
+        "Color",
+        Colors(Palette.Markup, o => o.PenColor, (o, c) => o.WithColor(c)),
+        Note("Used by the pen, line, arrow, shapes, text and steps."));
 
     private static StackPanel Panel(string title, params UIElement[] parts)
     {
@@ -145,6 +151,9 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
 
         return grid;
     }
+
+    private UIElement Slider(string label, SizeRange range, Func<ToolOptions, double> get, Func<ToolOptions, double, ToolOptions> set) =>
+        Slider(label, range.Minimum, range.Maximum, get, set);
 
     private UIElement Slider(string label, double minimum, double maximum, Func<ToolOptions, double> get, Func<ToolOptions, double, ToolOptions> set, string unit = "")
     {

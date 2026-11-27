@@ -14,7 +14,7 @@ using DynamicScreenshot.Core.Stitching;
 namespace DynamicScreenshot.App.Diagnostics;
 
 /// <summary>
-/// Picking the scrolling direction with keys, the wheel or a middle-click; the live preview while capturing; changing
+/// Picking the scrolling direction with the arrow keys or the mouse wheel; the live preview while capturing; changing
 /// a first choice that can't scroll; and the editor stepping aside. Each case drives the real overlay with real input.
 /// </summary>
 internal static partial class UiFlowTests
@@ -22,7 +22,7 @@ internal static partial class UiFlowTests
     private const int MarkerTolerance = 10;
 
     /// <summary>
-    /// The first arrow key, wheel turn or middle-click drag picks the direction; once something has been captured the
+    /// The first arrow key or wheel turn picks the direction; once something has been captured the
     /// capture stays on that axis. Each capture runs on a fresh test page in another process, the live preview is
     /// checked while it runs, and the stitched rows or columns are verified afterwards.
     /// </summary>
@@ -59,13 +59,6 @@ internal static partial class UiFlowTests
             await Task.Delay(1500);
             var preview = LivePreview(overlay, vertical: true);
             check.Expect(preview.Shown, $"the live preview shows the wheel capture ({preview.Details})");
-        });
-
-        await DirectionCaseAsync(folder, horizontal: false, check, notes, "middle-click drag", async (overlay, area) =>
-        {
-            var middle = new Point(area.X + (area.Width / 2), area.Y + (area.Height / 2));
-            await InputDriver.MiddleDragAsync(middle, new Point(middle.X + 30, middle.Y + 140), TimeSpan.FromSeconds(2)); // down, drifting a little sideways like a hand does
-            check.Expect(overlay.IsCapturingLive && overlay.CaptureAxis == StitchAxis.Vertical && LiveLength(overlay, vertical: true) > area.Height, "middle-click and move down auto-scrolls down");
         });
 
         await DirectionCaseAsync(folder, horizontal: true, check, notes, "right arrow", async (overlay, area) =>

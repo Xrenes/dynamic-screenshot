@@ -31,13 +31,22 @@ internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringC
     private WindowState _restoreState = WindowState.Normal;
 
     internal EditorWindow(PixelBuffer image, IEditorHost host, PixelRect screenArea)
+        : this(EditorDocument.Create(image ?? throw new ArgumentNullException(nameof(image))), host, screenArea)
     {
-        ArgumentNullException.ThrowIfNull(image);
+    }
+
+    /// <summary>
+    /// Opens a screenshot that may already carry drawings (made on the capture overlay) and carries on with the
+    /// overlay's tool options and tool, so the work continues where it was.
+    /// </summary>
+    internal EditorWindow(EditorDocument document, IEditorHost host, PixelRect screenArea, EditorStart? start = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(host);
         _host = host;
         _appliedSettings = host.Settings;
-        _options = ToolOptions.FromSettings(_appliedSettings);
-        _history = History<EditorDocument>.Start(EditorDocument.Create(image));
+        _options = start?.Options ?? ToolOptions.FromSettings(_appliedSettings);
+        _history = History<EditorDocument>.Start(document);
         InitializeComponent();
 
         _flyouts = new FlyoutBuilder(() => _options, options => _options = options, RefreshFlyout);
@@ -57,7 +66,7 @@ internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringC
             [EditorTool.Redact] = new ObscureTool(this, redact: true),
             [EditorTool.Eraser] = new EraserTool(this),
         };
-        _tool = _tools[EditorTool.Select];
+        _tool = _tools[StartingTool(start)];
 
         BuildToolStrip();
         ApplyTaskbarSetting();
@@ -65,7 +74,7 @@ internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringC
         HookWindowEvents();
         ExportSheet.ExportRequested += OnExportRequested;
         ExportSheet.Cancelled += (_, _) => CloseExportPanel();
-        PlaceWindow(screenArea, image);
+        PlaceWindow(screenArea, document.Image);
         _host.SettingsChanged += OnHostSettingsChanged;
         Closed += (_, _) => _host.SettingsChanged -= OnHostSettingsChanged;
         Loaded += OnLoaded;
@@ -139,6 +148,12 @@ internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringC
         _closeConfirmed = true;
         Close();
     }
+
+    /// <summary>The overlay's tool, unless it is hidden in Settings (then Select, which can't be hidden).</summary>
+    private EditorTool StartingTool(EditorStart? start) =>
+        start is { Tool: var tool } && tool != EditorTool.Crop && (tool == EditorTool.Select || !_appliedSettings.HiddenTools.Contains(tool))
+            ? tool
+            : EditorTool.Select;
 
     private void HideToTray()
     {

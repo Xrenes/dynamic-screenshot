@@ -250,4 +250,22 @@ public sealed class ExportFileNamesTests
         Assert.Equal(Path.Combine("C:\\shots", "b.png"), ExportFileNames.MakeUnique("C:\\shots", "b.png", taken.Contains));
         Assert.Equal(Path.Combine("C:\\shots", "a (3).png"), ExportFileNames.MakeUnique("C:\\shots", "a.png", taken.Contains));
     }
+
+    [Theory]
+    [InlineData("C:\\shots\\a.png", ExportFormat.Png)]
+    [InlineData("C:\\shots\\a.JPG", ExportFormat.Jpeg)]
+    [InlineData("C:\\shots\\a.jpeg", ExportFormat.Jpeg)]
+    [InlineData("C:\\shots\\a.Pdf", ExportFormat.Pdf)]
+    [InlineData("C:\\shots\\a.bmp", ExportFormat.Pdf)]
+    [InlineData("C:\\shots\\a", ExportFormat.Pdf)]
+    public void FormatFromPath_FollowsTheExtension_OrFallsBack(string path, ExportFormat expected) =>
+        Assert.Equal(expected, ExportFileNames.FormatFromPath(path, ExportFormat.Pdf));
+
+    [Theory]
+    [InlineData("C:\\shots\\a.png", ExportFormat.Jpeg, "C:\\shots\\a.png", ExportFormat.Png)]
+    [InlineData("C:\\shots\\a.JPEG", ExportFormat.Png, "C:\\shots\\a.JPEG", ExportFormat.Jpeg)]
+    [InlineData("C:\\shots\\notes.txt", ExportFormat.Png, "C:\\shots\\notes.txt.png", ExportFormat.Png)]
+    [InlineData("C:\\shots\\report", ExportFormat.Pdf, "C:\\shots\\report.pdf", ExportFormat.Pdf)]
+    public void WithKnownExtension_NeverWritesOneFormatUnderAnotherName(string path, ExportFormat chosen, string expectedPath, ExportFormat expectedFormat) =>
+        Assert.Equal((expectedPath, expectedFormat), ExportFileNames.WithKnownExtension(path, chosen));
 }

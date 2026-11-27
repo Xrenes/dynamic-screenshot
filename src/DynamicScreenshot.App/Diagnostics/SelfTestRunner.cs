@@ -66,9 +66,10 @@ internal static class SelfTestRunner
         if (arguments.UiTests)
         {
             await Run("UI: global hotkey Alt + S", UiFlowTests.HotkeyAsync);
-            await Run("UI: capture overlay — select and capture", () => UiFlowTests.OverlaySelectionAsync(folder));
+            await Run("UI: capture overlay — Lightshot select, resize, draw, Esc and finish", () => UiFlowTests.OverlaySelectionAsync(folder));
+            await Run("UI: capture overlay — drawing tools pause while scrolling and come back", () => UiFlowTests.OverlayToolsPauseAsync(folder));
             await Run("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder));
-            await Run("UI: arrow keys, wheel and middle-click pick the scroll direction", () => UiFlowTests.OverlayDirectionsAsync(folder));
+            await Run("UI: arrow keys and wheel pick the scroll direction", () => UiFlowTests.OverlayDirectionsAsync(folder));
             if (arguments.IncludeBrowser)
             {
                 await Run("UI: capture overlay — scroll capture of an Edge web page", () => UiFlowTests.OverlayEdgeCaptureAsync(folder));
@@ -103,7 +104,7 @@ internal static class SelfTestRunner
         engine.Start();
         engine.SetAuto(direction);
         await Task.WhenAny(ended.Task, Task.Delay(CaptureTimeout));
-        var image = await engine.FinishAsync();
+        var image = (await engine.FinishAsync())?.Image;
         var final = ended.Task.IsCompleted ? ended.Task.Result : last;
         return (image, final?.Status ?? EngineStatus.Starting, final?.Frames ?? 0);
     }

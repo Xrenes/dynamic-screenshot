@@ -21,11 +21,15 @@ public enum CaptureTrigger
     Resume,
     Finish,
     Cancel,
+
+    /// <summary>The scrolling capture stops before anything was captured: back to the selected area.</summary>
+    StopLive,
 }
 
 /// <summary>
-/// The capture state machine. It enforces the product rule that editing tools only appear after a
-/// capture is completed, and that a live (scrolling) capture can always be paused, finished or cancelled.
+/// The capture state machine. Editing tools appear on the selected area (as in Lightshot) and again after the
+/// capture; they pause while a live (scrolling) capture runs, which can always be paused, finished, cancelled, or
+/// stopped to go back to the area.
 /// </summary>
 public static class CaptureFlow
 {
@@ -42,9 +46,11 @@ public static class CaptureFlow
         [(CaptureState.Live, CaptureTrigger.Pause)] = CaptureState.Paused,
         [(CaptureState.Live, CaptureTrigger.Finish)] = CaptureState.Completed,
         [(CaptureState.Live, CaptureTrigger.Cancel)] = CaptureState.Cancelled,
+        [(CaptureState.Live, CaptureTrigger.StopLive)] = CaptureState.RegionSelected,
         [(CaptureState.Paused, CaptureTrigger.Resume)] = CaptureState.Live,
         [(CaptureState.Paused, CaptureTrigger.Finish)] = CaptureState.Completed,
         [(CaptureState.Paused, CaptureTrigger.Cancel)] = CaptureState.Cancelled,
+        [(CaptureState.Paused, CaptureTrigger.StopLive)] = CaptureState.RegionSelected,
     };
 
     public static bool TryNext(CaptureState state, CaptureTrigger trigger, out CaptureState next) =>
@@ -55,8 +61,11 @@ public static class CaptureFlow
             ? next
             : throw new InvalidOperationException($"'{trigger}' is not allowed while the capture is {state}.");
 
-    /// <summary>Editing tools are shown only once the capture is complete.</summary>
-    public static bool ShowsEditorTools(CaptureState state) => state == CaptureState.Completed;
+    /// <summary>Editing tools are shown on the selected area (Lightshot style) and once the capture is complete.</summary>
+    public static bool ShowsEditorTools(CaptureState state) => state is CaptureState.RegionSelected or CaptureState.Completed;
+
+    /// <summary>The tools pause (and come back afterwards) while the scrolling capture runs.</summary>
+    public static bool ToolsPaused(CaptureState state) => IsLive(state);
 
     /// <summary>The selection rectangle may be drawn, moved or resized only before capturing starts.</summary>
     public static bool AllowsSelectionChanges(CaptureState state) => state is CaptureState.Selecting or CaptureState.RegionSelected;

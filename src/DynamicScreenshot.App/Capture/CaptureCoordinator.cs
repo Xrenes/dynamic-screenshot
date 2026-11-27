@@ -1,14 +1,41 @@
 using System.Windows;
 using System.Windows.Interop;
+using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App.Capture;
 
-/// <summary>A finished capture: the pixels, whether the user only wanted them copied, and where they came from.</summary>
-internal sealed record CaptureResult(PixelBuffer Image, bool CopyOnly, PixelRect ScreenArea);
+/// <summary>What the user asked for when the capture ended (the overlay's action bar and shortcuts).</summary>
+internal enum CaptureAction
+{
+    /// <summary>Open the screenshot, with what was drawn on it, in the editor (Enter).</summary>
+    Edit,
+
+    /// <summary>Copy to the clipboard (Ctrl + C).</summary>
+    Copy,
+
+    /// <summary>Save to the file the user chose (Ctrl + S).</summary>
+    Save,
+
+    /// <summary>Print (Ctrl + P).</summary>
+    Print,
+
+    /// <summary>Read the text in the area and copy it (Ctrl + Shift + C).</summary>
+    CopyText,
+}
+
+/// <summary>A finished capture: the screenshot with what was drawn on it, what to do with it, and where it came from.</summary>
+/// <param name="Start">How the editor carries on: the tool options and the tool that was in use on the overlay.</param>
+/// <param name="SavePath">For <see cref="CaptureAction.Save"/>: the file the user chose.</param>
+internal sealed record CaptureResult(EditorDocument Document, CaptureAction Action, PixelRect ScreenArea, EditorStart? Start = null, string? SavePath = null)
+{
+    /// <summary>The captured pixels, without the drawings.</summary>
+    public PixelBuffer Image => Document.Image;
+}
 
 /// <summary>
 /// Freezes the screen, opens one overlay per monitor and collects the result. Only one capture runs at a time.
@@ -86,7 +113,7 @@ internal sealed class CaptureCoordinator
     internal void Complete(CaptureResult result)
     {
         CloseAll();
-        Log.Info($"Capture completed: {result.Image.Width}x{result.Image.Height} px{(result.CopyOnly ? " (copy only)" : string.Empty)}.");
+        Log.Info($"Capture completed: {result.Image.Width}x{result.Image.Height} px, {result.Document.Annotations.Count} drawing(s), {result.Action}.");
         Completed?.Invoke(this, result);
     }
 
