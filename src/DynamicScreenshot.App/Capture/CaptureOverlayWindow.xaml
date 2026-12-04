@@ -14,6 +14,8 @@
         <!-- Frozen snapshot of this monitor, shown 1:1 in physical pixels. -->
         <Canvas x:Name="ImageLayer" IsHitTestVisible="False">
             <Image x:Name="SharpImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+            <!-- While editing in the middle of a scrolling capture: the area as it looks now -->
+            <Image x:Name="LiveFrameImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" Visibility="Collapsed"/>
         </Canvas>
 
         <!-- Soft blur + dim everywhere except the hovered/selected area (cut out with a clip). -->
@@ -47,6 +49,9 @@
             <Rectangle x:Name="SelectionFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5"
                        IsHitTestVisible="False" Visibility="Collapsed"/>
             <Canvas x:Name="HandleLayer" IsHitTestVisible="False" Visibility="Collapsed"/>
+            <!-- Grab text: the box being dragged over the text to copy -->
+            <Rectangle x:Name="GrabBox" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5" StrokeDashArray="4 3"
+                       Fill="#2E3B82F6" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Border x:Name="SizeLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
                 <TextBlock x:Name="SizeText" FontWeight="SemiBold"/>
             </Border>
@@ -56,16 +61,33 @@
                 <WrapPanel x:Name="ToolStrip" Orientation="Vertical"/>
             </Border>
 
+            <!-- Scan, just above the tool bar: unlocks scrolling (the capture follows your own scrolling; nothing
+                 scrolls by itself). Done, or Scan again, stops it. -->
+            <Border x:Name="DirectionPanel" Style="{StaticResource OverlayBar}" Visibility="Collapsed">
+                <ToggleButton x:Name="ScanButton" Style="{StaticResource OverlayToolButton}" Width="72" Click="OnScanClick"
+                              ToolTip="Scrolling is locked: click to unlock it" AutomationProperties.Name="Scroll lock">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:IconGlyph x:Name="ScanIcon" Data="{StaticResource Icon.Lock}" IconSize="16" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ScanText" Text="Locked" Margin="4,0,0,0" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </ToggleButton>
+            </Border>
+
+            <!-- Save and copy options, next to the action bar -->
+            <Border x:Name="OutputCard" Style="{StaticResource FlyoutBorder}" Visibility="Collapsed" Cursor="Arrow">
+                <Border x:Name="OutputHost"/>
+            </Border>
+
             <!-- Action bar, lying under the area -->
             <Border x:Name="ActionPanel" Style="{StaticResource OverlayBar}" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal">
+                    <ToggleButton x:Name="GrabTextButton" Style="{StaticResource OverlayToolButton}" Click="OnGrabTextClick"
+                                  ToolTip="Grab text: drag a box over the text you want, it's copied" AutomationProperties.Name="Grab text">
+                        <controls:IconGlyph Data="{StaticResource Icon.TextGrab}" IconSize="18"/>
+                    </ToggleButton>
                     <Button x:Name="CopyTextButton" Style="{StaticResource OverlayActionButton}" Click="OnCopyTextClick"
                             ToolTip="Copy the text in the area (Ctrl+Shift+C)" AutomationProperties.Name="Copy text">
                         <controls:IconGlyph Data="{StaticResource Icon.TextScan}" IconSize="18"/>
-                    </Button>
-                    <Button x:Name="EditButton" Style="{StaticResource OverlayActionButton}" Click="OnEditClick"
-                            ToolTip="Open in the editor (Enter)" AutomationProperties.Name="Open in the editor">
-                        <controls:IconGlyph Data="{StaticResource Icon.OpenEditor}" IconSize="18"/>
                     </Button>
                     <Rectangle Style="{StaticResource HudDivider}"/>
                     <Button x:Name="PrintButton" Style="{StaticResource OverlayActionButton}" Click="OnPrintClick"
@@ -79,6 +101,10 @@
                     <Button x:Name="SaveButton" Style="{StaticResource OverlayActionButton}" Click="OnSaveClick"
                             ToolTip="Save (Ctrl+S)" AutomationProperties.Name="Save">
                         <controls:IconGlyph Data="{StaticResource Icon.Save}" IconSize="18"/>
+                    </Button>
+                    <Button x:Name="ShareButton" Style="{StaticResource OverlayActionButton}" Click="OnShareClick"
+                            ToolTip="Share with… (WhatsApp, Messenger, Facebook, Telegram…)" AutomationProperties.Name="Share">
+                        <controls:IconGlyph Data="{StaticResource Icon.Share}" IconSize="18"/>
                     </Button>
                     <Rectangle Style="{StaticResource HudDivider}"/>
                     <Button x:Name="CloseButton" Style="{StaticResource OverlayActionButton}" Click="OnCancelClick"
@@ -105,11 +131,10 @@
                         <TextBlock x:Name="LiveStatus" FontSize="11" Foreground="{StaticResource Brush.TextSecondary}"
                                    TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <Button x:Name="PauseButton" Style="{StaticResource HudButton}" Click="OnPauseClick" ToolTip="Pause / resume (P)">
+                    <Button x:Name="PauseButton" Style="{StaticResource HudButton}" Click="OnPauseClick" ToolTip="Pause / resume (P)" Visibility="Collapsed">
                         <controls:IconGlyph x:Name="PauseIcon" Data="{StaticResource Icon.Pause}" IconSize="18"/>
                     </Button>
-                    <Rectangle Style="{StaticResource HudDivider}"/>
-                    <Button Style="{StaticResource HudAccentButton}" Click="OnFinishClick" ToolTip="Finish and open the editor (Enter)">
+                    <Button x:Name="FinishButton" Style="{StaticResource HudAccentButton}" Click="OnFinishClick" ToolTip="Done: stop scrolling (Enter)">
                         <StackPanel Orientation="Horizontal">
                             <controls:IconGlyph Data="{StaticResource Icon.Check}" IconSize="16" StrokeWidth="2.4" VerticalAlignment="Center"/>
                             <TextBlock Text="Done" Margin="7,0,0,0" VerticalAlignment="Center"/>

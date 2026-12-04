@@ -84,7 +84,7 @@ internal partial class CaptureOverlayWindow
             bar.MouseRightButtonUp += (_, e) => e.Handled = true;
         }
 
-        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard })
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, DirectionPanel, OutputCard })
         {
             bar.MouseWheel += (_, e) => e.Handled = true;
         }
@@ -97,11 +97,21 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
+        if (TryBeginTextGrab(e))
+        {
+            return;
+        }
+
         CloseOptions(); // a click anywhere else closes the option panel (the tool stays)
+        CloseOutputPanel();
         var position = e.GetPosition(this);
         var handle = _mode == OverlayMode.Selected ? HitHandle(position) : SelectionHandle.None;
         var action = OverlayInput.ForPress(InputState, SpotFor(handle));
         e.Handled = true;
+        if (IsLiveSuspended && action is not (PressAction.Draw or PressAction.FinishText))
+        {
+            return; // mid-capture the area stays put: only drawing works on it
+        }
         switch (action)
         {
             case PressAction.FinishText:
@@ -111,9 +121,6 @@ internal partial class CaptureOverlayWindow
                 return;
             case PressAction.Draw:
                 BeginGesture(e);
-                return;
-            case PressAction.MoveSelection when e.ClickCount == 2:
-                OpenInEditor(); // double-click inside the area, as in many capture tools
                 return;
         }
 
@@ -152,6 +159,11 @@ internal partial class CaptureOverlayWindow
 
     private void OnRootMouseMove(object sender, MouseEventArgs e)
     {
+        if (TryMoveTextGrab(e))
+        {
+            return;
+        }
+
         if (IsPressGesture(_mode) && e.LeftButton != MouseButtonState.Pressed)
         {
             CancelPointerGesture(); // the button was released without us hearing about it
@@ -202,6 +214,11 @@ internal partial class CaptureOverlayWindow
 
     private void OnRootMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (TryEndTextGrab())
+        {
+            return;
+        }
+
         var mode = _mode;
         if (mode == OverlayMode.Annotating)
         {
@@ -333,9 +350,9 @@ internal partial class CaptureOverlayWindow
     }
 
     /// <summary>
-    /// Mouse wheel: with an area selected (or capturing), scrolls that way (Shift = sideways), even with a tool picked
-    /// (the tool pauses); Ctrl + wheel changes the tool's size. While hovering, switches between an inner panel and
-    /// its whole window.
+    /// Mouse wheel: during a scrolling capture, a turn outside the area scrolls the page one step (Shift = sideways);
+    /// it never starts a capture by itself (the direction buttons do). Ctrl + wheel changes the tool's size. While
+    /// hovering, switches between an inner panel and its whole window.
     /// </summary>
     private void OnRootWheel(object sender, MouseWheelEventArgs e)
     {

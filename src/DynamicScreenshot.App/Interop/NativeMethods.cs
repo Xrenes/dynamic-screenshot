@@ -22,6 +22,9 @@ internal static class NativeMethods
     public const long WS_EX_TRANSPARENT = 0x00000020;
     public const long WS_EX_TOOLWINDOW = 0x00000080;
     public const long WS_EX_APPWINDOW = 0x00040000;
+    public const long WS_EX_LAYERED = 0x00080000;
+    public const long WS_EX_NOACTIVATE = 0x08000000;
+    public const uint SWP_SHOWWINDOW = 0x0040;
     public const uint GW_OWNER = 4;
     public const uint CWP_SKIPINVISIBLE = 0x0001;
     public const uint CWP_SKIPTRANSPARENT = 0x0004;
@@ -296,6 +299,15 @@ internal static class NativeMethods
 
     public static IntPtr GetWindowLongPtr(IntPtr hWnd, int index) =>
         IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, index) : new IntPtr(GetWindowLong32(hWnd, index));
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr value);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int index, int value);
+
+    public static IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value) =>
+        IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, index, value) : new IntPtr(SetWindowLong32(hWnd, index, value.ToInt32()));
 
     public static PixelRect ToPixelRect(RECT rect) => PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom);
 }

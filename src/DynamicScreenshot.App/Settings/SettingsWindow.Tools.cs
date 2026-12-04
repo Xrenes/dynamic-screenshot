@@ -16,6 +16,7 @@ internal partial class SettingsWindow
     private const string PreviewText = "Sample text";
 
     private readonly Dictionary<EditorTool, CheckBox> _toolToggles = [];
+    private readonly Dictionary<string, CheckBox> _shareToggles = [];
     private ArgbColor _color = AppSettings.DefaultAnnotationColor;
     private string _font = TextAnnotation.DefaultFont;
 
@@ -25,6 +26,7 @@ internal partial class SettingsWindow
     private void PopulateEditorDefaults(AppSettings settings)
     {
         BuildToolList(settings.HiddenTools);
+        BuildShareList(settings.ShareTargets);
         _color = settings.AnnotationColor;
         BuildColorSwatches();
         _font = settings.TextFont;
@@ -48,7 +50,32 @@ internal partial class SettingsWindow
         TextFont = _font,
         TextSize = Math.Round(TextSizeSlider.Value),
         TextStyle = SelectedTextStyle(),
+        ShareTargets = string.Join(",", _shareToggles.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key)),
     };
+
+    /// <summary>One row per place to share to: its badge, name and a show/hide switch.</summary>
+    private void BuildShareList(string shown)
+    {
+        ShareList.Children.Clear();
+        _shareToggles.Clear();
+        var on = Services.ShareTargets.Shown(shown).Select(t => t.Id).ToHashSet();
+        foreach (var target in Services.ShareTargets.All)
+        {
+            var row = new Grid { Margin = new Thickness(8, 5, 12, 5) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var icon = ShareIcon.Create(target, 26);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(icon);
+            row.Children.Add(Cell(new TextBlock { Text = target.Name, Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }, 1));
+            var toggle = new CheckBox { Style = (Style)FindResource("ToggleSwitch"), IsChecked = on.Contains(target.Id), VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(toggle, $"Show {target.Name} under Share");
+            _shareToggles[target.Id] = toggle;
+            row.Children.Add(Cell(toggle, 2));
+            ShareList.Children.Add(row);
+        }
+    }
 
     /// <summary>One row per tool: icon, name, shortcut key and a show/hide switch.</summary>
     private void BuildToolList(EditorToolSet hidden)

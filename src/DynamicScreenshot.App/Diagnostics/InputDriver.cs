@@ -41,6 +41,33 @@ internal static class InputDriver
         await Task.Delay(220);
     }
 
+    /// <summary>Presses the left button at <paramref name="point"/>, keeps it down for a while, then lets go.</summary>
+    public static async Task PressAndHoldAsync(Point point, TimeSpan duration)
+    {
+        MoveTo(point);
+        await Task.Delay(90);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(duration);
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(220);
+    }
+
+    /// <summary>Two quick clicks at the same spot (well within the double-click time).</summary>
+    public static async Task DoubleClickAsync(Point point)
+    {
+        MoveTo(point);
+        await Task.Delay(90);
+        for (int i = 0; i < 2; i++)
+        {
+            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            await Task.Delay(30);
+            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            await Task.Delay(60);
+        }
+
+        await Task.Delay(220);
+    }
+
     public static async Task DragAsync(Point from, Point to, int steps = 14)
     {
         MoveTo(from);

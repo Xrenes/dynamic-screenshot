@@ -340,6 +340,13 @@ internal partial class EditorWindow : Window, IEditorContext, IStepsAsideDuringC
             return;
         }
 
+        if (key == Key.Escape && _textGrab)
+        {
+            SetTextGrab(false);
+            e.Handled = true;
+            return;
+        }
+
         if (_tool.OnKeyDown(e))
         {
             e.Handled = true;

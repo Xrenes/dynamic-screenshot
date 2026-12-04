@@ -22,10 +22,10 @@ internal sealed partial class AppHost
         switch (result.Action)
         {
             case CaptureAction.Copy:
-                await CopyCaptureAsync(result.Document, notify: true);
+                await CopyCaptureAsync(result.Document, notify: true, result.Export?.Scale ?? 1);
                 break;
             case CaptureAction.Save:
-                await SaveCaptureAsync(result.Document, result.SavePath);
+                await SaveCaptureAsync(result.Document, result.SavePath, result.Export);
                 break;
             case CaptureAction.Print:
                 await PrintCaptureAsync(result.Document);
@@ -33,15 +33,92 @@ internal sealed partial class AppHost
             case CaptureAction.CopyText:
                 await CopyCaptureTextAsync(result.Document);
                 break;
+            case CaptureAction.Share:
+                await ShareCaptureAsync(result.Document, ShareTargets.Find(result.SavePath));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Shares the screenshot. With the app installed, it goes straight into that app's own share flow, attached:
+    /// Telegram's send dialog, a new email, or the Windows share panel (pick the app there). Without the app, its
+    /// website opens with the screenshot copied, to paste with Ctrl + V (websites can't be handed a file).
+    /// </summary>
+    private async Task ShareCaptureAsync(EditorDocument document, ShareTarget? target)
+    {
+        if (target is null)
+        {
+            return;
+        }
+
+        await CopyCaptureAsync(document, notify: false); // also the fallback: it can always be pasted
+        if (ShareTargets.HasApp(target) && await SaveForSharingAsync(document) is { } file)
+        {
+            bool handed = target.Id switch
+            {
+                "telegram" => ShareHandoff.SendWithTelegram(file),
+                "mail" => await ShareHandoff.EmailAsync(file),
+                _ => false,
+            };
+            if (handed)
+            {
+                Log.Info($"Shared with {target.Name}: handed to the app with the screenshot attached.");
+                return;
+            }
+
+            if (await ShareHandoff.ShowShareSheetAsync(file, "Screenshot"))
+            {
+                Notify($"Share with {target.Name}", $"Pick {target.Name} in the Share panel: the screenshot is attached.");
+                return;
+            }
+        }
+
+        try
+        {
+            bool app = ShareTargets.Open(target);
+            Notify($"Ready to share on {target.Name}", $"The screenshot is copied. Paste it in the {(app ? "app" : "website")} with Ctrl + V.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Warn($"Opening {target.Name} failed.", ex);
+            Warn($"{target.Name} couldn't be opened", "The screenshot is copied: paste it wherever you like.");
+        }
+    }
+
+    /// <summary>The screenshot (with its marks) as a PNG in a temporary folder, for an app to pick up.</summary>
+    private static async Task<string?> SaveForSharingAsync(EditorDocument document)
+    {
+        try
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "DynamicScreenshot", "share");
+            Directory.CreateDirectory(folder);
+            foreach (var old in Directory.EnumerateFiles(folder, "*.png").Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1)))
+            {
+                File.Delete(old); // yesterday's shared pictures are no longer needed
+            }
+
+            string path = Path.Combine(folder, ExportFileNames.Suggest(DateTime.Now, ExportFormat.Png));
+            var image = await FlattenAsync(document);
+            await ExportService.ExportAsync(image, new ExportRequest(path, ExportFormat.Png, 90, new PdfExportOptions(), 1));
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or COMException)
+        {
+            Log.Warn("The screenshot couldn't be saved for sharing.", ex);
+            return null;
         }
     }
 
     private static async Task<PixelBuffer> FlattenAsync(EditorDocument document) =>
         document.Annotations.IsEmpty ? document.Image : await DocumentFlattener.FlattenAsync(document);
 
-    private async Task CopyCaptureAsync(EditorDocument document, bool notify)
+    private async Task CopyCaptureAsync(EditorDocument document, bool notify, double scale = 1)
     {
         var image = await FlattenAsync(document);
+        if (scale < 0.999)
+        {
+            image = PixelScaler.Downscale(image, scale); // "Copy at half size" from the copy options
+        }
         try
         {
             ClipboardService.CopyImage(image);
@@ -65,7 +142,7 @@ internal sealed partial class AppHost
         }
     }
 
-    private async Task SaveCaptureAsync(EditorDocument document, string? path)
+    private async Task SaveCaptureAsync(EditorDocument document, string? path, CaptureExport? export = null)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -73,15 +150,17 @@ internal sealed partial class AppHost
         }
 
         var settings = Settings;
-        var format = ExportFileNames.FormatFromPath(path, settings.DefaultFormat);
+        var format = ExportFileNames.FormatFromPath(path, export?.Format ?? settings.DefaultFormat);
         try
         {
             var image = await FlattenAsync(document);
-            var text = format == ExportFormat.Pdf && settings.PdfSelectableText && TextRecognizer.IsAvailable
+            bool selectable = export?.SelectableText ?? settings.PdfSelectableText;
+            var text = format == ExportFormat.Pdf && selectable && TextRecognizer.IsAvailable
                 ? await TryRecognizeAsync(image)
                 : null;
-            var pdf = new PdfExportOptions { Layout = settings.PdfLayout, Paper = settings.PdfPaper, Orientation = settings.PdfOrientation };
-            await ExportService.ExportAsync(image, new ExportRequest(path, format, settings.JpegQuality, pdf, 1, text));
+            var pdf = export?.Pdf ?? new PdfExportOptions { Layout = settings.PdfLayout, Paper = settings.PdfPaper, Orientation = settings.PdfOrientation };
+            int quality = export?.JpegQuality ?? settings.JpegQuality;
+            await ExportService.ExportAsync(image, new ExportRequest(path, format, quality, pdf, export?.Scale ?? 1, text));
             Notify("Screenshot saved", path, () => RevealFile(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfLayoutException or ArgumentException or NotSupportedException or OutOfMemoryException or COMException or InvalidOperationException)

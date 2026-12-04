@@ -60,19 +60,62 @@ public static class FrameAligner
             return AlignmentResult.Failure("The content moved too far to line up with the previous frame.", best.Ratio);
         }
 
+        int displacement = best.Displacement;
+        double confidence = best.Ratio;
         if (best.Votes < minSupport || best.Ratio < options.MinMatchRatio)
         {
-            return AlignmentResult.Failure("Not enough matching detail to line up the frames reliably.", best.Ratio);
+            // Content scrolling over a still, patterned background (a chat wallpaper) leaves many cells that mix
+            // both, and those never match. Re-check the candidates pixel by pixel, ignoring pixels that stayed put.
+            if (!TryAcceptOverStillBackground(candidates, options, out displacement, out confidence))
+            {
+                return AlignmentResult.Failure("Not enough matching detail to line up the frames reliably.", best.Ratio);
+            }
         }
-
-        // Truly periodic content fits several offsets equally completely: refuse rather than guess.
-        if (candidates.Count > 1 && best.Ratio - candidates[1].Ratio < options.AmbiguityGap)
+        else if (candidates.Count > 1 && best.Ratio - candidates[1].Ratio < options.AmbiguityGap)
         {
+            // Truly periodic content fits several offsets equally completely: refuse rather than guess.
             return AlignmentResult.Failure("The content is too repetitive to line up the frames reliably.", best.Ratio);
         }
 
-        var (leading, trailing) = UnstableEdgeDetector.Detect(previous, current, best.Displacement, header, footer, options.MaxEdgeStrip);
-        return new AlignmentResult(AlignmentOutcome.Moved, best.Displacement, best.Ratio, header, footer, leading, trailing, null);
+        var (leading, trailing) = UnstableEdgeDetector.Detect(previous, current, displacement, header, footer, options.MaxEdgeStrip);
+        return new AlignmentResult(AlignmentOutcome.Moved, displacement, confidence, header, footer, leading, trailing, null);
+    }
+
+    /// <summary>
+    /// Fallback for content scrolling over a still, patterned background (a chat wallpaper): cells that only match
+    /// in place (still wallpaper) or match nothing at all (wallpaper uncovered by a moving bubble) carry no evidence
+    /// about the offset, so the winner is judged only against cells that match the previous frame at some offset.
+    /// Accepts only a clear, well-supported winner.
+    /// </summary>
+    private static bool TryAcceptOverStillBackground(
+        List<Candidate> candidates, AlignmentOptions options, out int displacement, out double confidence)
+    {
+        const double MinShareOfMatches = 0.8;
+        displacement = 0;
+        confidence = 0;
+        var ranked = candidates
+            .Where(c => c.OverlapLines >= options.MinOverlapLines)
+            .OrderByDescending(c => c.MatchShare)
+            .ToList();
+        if (ranked.Count == 0)
+        {
+            return false;
+        }
+
+        var best = ranked[0];
+        if (best.Votes < options.MinSupport * 3 || best.MatchShare < MinShareOfMatches)
+        {
+            return false;
+        }
+
+        if (ranked.Count > 1 && best.MatchShare - ranked[1].MatchShare < 0.3)
+        {
+            return false; // several offsets explain the matches: refuse rather than guess
+        }
+
+        displacement = best.Displacement;
+        confidence = best.MatchShare;
+        return true;
     }
 
     private static bool[] FindMovingBands(CellSignatures before, CellSignatures after, double staticFraction)
@@ -134,6 +177,7 @@ public static class FrameAligner
         int end = rows - footer;
         var votes = new int[(2 * rows) + 1];
         var eligible = new bool[rows * before.Bands];
+        var matchedAny = new bool[rows * before.Bands];
         var rowsByHash = new Dictionary<ulong, List<int>>();
 
         for (int k = 0; k < before.Bands; k++)
@@ -181,6 +225,7 @@ public static class FrameAligner
                         if (d != 0)
                         {
                             votes[d + rows]++;
+                            matchedAny[(r * before.Bands) + k] = true;
                         }
                     }
                 }
@@ -189,11 +234,11 @@ public static class FrameAligner
             }
         }
 
-        return Summarize(votes, eligible, moving, before.Bands, rows, header, end);
+        return Summarize(votes, eligible, matchedAny, moving, before.Bands, rows, header, end);
     }
 
     /// <summary>The top-voted distinct offsets with their match completeness, most complete first.</summary>
-    private static List<Candidate> Summarize(int[] votes, bool[] eligible, bool[] moving, int bands, int rows, int header, int end)
+    private static List<Candidate> Summarize(int[] votes, bool[] eligible, bool[] matchedAny, bool[] moving, int bands, int rows, int header, int end)
     {
         const int MaxCandidates = 4;
         const int MinSeparation = 2;
@@ -223,7 +268,8 @@ public static class FrameAligner
             picked.Add(index);
             int displacement = index - rows;
             var (expected, overlap) = CountExpected(eligible, moving, bands, header, end, displacement);
-            candidates.Add(new Candidate(displacement, count, expected, overlap));
+            var (matched, _) = CountExpected(matchedAny, moving, bands, header, end, displacement);
+            candidates.Add(new Candidate(displacement, count, expected, overlap, matched));
         }
 
         candidates.Sort((x, y) => x.Ratio != y.Ratio ? y.Ratio.CompareTo(x.Ratio) : y.Votes.CompareTo(x.Votes));
@@ -256,8 +302,11 @@ public static class FrameAligner
         return (expected, overlap);
     }
 
-    private readonly record struct Candidate(int Displacement, int Votes, int Expected, int OverlapLines)
+    private readonly record struct Candidate(int Displacement, int Votes, int Expected, int OverlapLines, int MatchedAnywhere)
     {
+        /// <summary>Share of the overlapping cells that match the previous frame somewhere which match at this offset.</summary>
+        public double MatchShare => MatchedAnywhere == 0 ? 0 : (double)Votes / MatchedAnywhere;
+
         /// <summary>Share of the informative overlapping cells that match exactly at this offset.</summary>
         public double Ratio => Expected == 0 ? 0 : (double)Votes / Expected;
     }

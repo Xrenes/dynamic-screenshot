@@ -56,6 +56,7 @@ internal static class SelfTestRunner
         });
         await Run("Annotations flatten correctly (redact, blur, arrow, text)", () => Task.FromResult(CheckFlattening(folder)));
         await Run("Decorations render (spotlight, stickers, text styles and fonts, dashed lines)", () => Task.FromResult(DecorationChecks.Run(folder)));
+        await Run("Share icons render from their logos", () => Task.FromResult(ShareIconChecks.Run(folder)));
         await Run("Text recognition and selectable PDF text", () => TextChecks.RunAsync(folder));
         await Run("Export PNG, JPEG, PDF (single page and A4 pages)", () => CheckExportsAsync(stitched ?? SampleImage(), folder));
         if (arguments.IncludeBrowser)
@@ -69,11 +70,12 @@ internal static class SelfTestRunner
             await Run("UI: capture overlay — Lightshot select, resize, draw, Esc and finish", () => UiFlowTests.OverlaySelectionAsync(folder));
             await Run("UI: capture overlay — drawing tools pause while scrolling and come back", () => UiFlowTests.OverlayToolsPauseAsync(folder));
             await Run("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder));
-            await Run("UI: arrow keys and wheel pick the scroll direction", () => UiFlowTests.OverlayDirectionsAsync(folder));
+            await Run("UI: capture overlay — direction buttons and keys start and stop the scrolling capture", () => UiFlowTests.OverlayDirectionsAsync(folder));
+            await Run("UI: capture overlay — drawing in the middle of a scrolling capture lands on its content", () => UiFlowTests.OverlayDrawMidCaptureAsync(folder));
             if (arguments.IncludeBrowser)
             {
                 await Run("UI: capture overlay — scroll capture of an Edge web page", () => UiFlowTests.OverlayEdgeCaptureAsync(folder));
-                await Run("UI: arrow keys and wheel pick the direction on an Edge web page, which can't scroll sideways", () => UiFlowTests.OverlayEdgeDirectionsAsync(folder));
+                await Run("UI: capture overlay — directions on an Edge web page, which can't scroll sideways", () => UiFlowTests.OverlayEdgeDirectionsAsync(folder));
             }
 
             await Run("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder));

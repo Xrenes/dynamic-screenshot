@@ -29,23 +29,23 @@ public sealed class OverlayToolbarLayoutTests
     }
 
     [Fact]
-    public void AtTheRightScreenEdge_ToolsMoveToTheLeftOfTheArea()
+    public void AtTheRightScreenEdge_ToolsStayRight_InsideTheArea()
     {
         var area = new RectD(1300, 200, 610, 500);
 
         var placement = Place(area);
 
-        Assert.Equal(area.X - Gap, placement.Tools.Right);
+        Assert.Equal(area.Right - Gap, placement.Tools.Right); // never to the left: that side is the preview's
     }
 
     [Fact]
-    public void AtTheBottomScreenEdge_ActionsMoveAboveTheArea()
+    public void AtTheBottomScreenEdge_ActionsStayAtTheBottom_InsideTheArea()
     {
         var area = new RectD(400, 500, 600, 575);
 
         var placement = Place(area);
 
-        Assert.Equal(area.Y - Gap, placement.Actions.Bottom);
+        Assert.Equal(area.Bottom - Gap, placement.Actions.Bottom);
     }
 
     [Fact]

@@ -237,6 +237,12 @@
                             </Border>
                             <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0" Text="Hidden tools also ignore their keyboard shortcut. Select is always available."/>
 
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Share with"/>
+                            <Border Style="{StaticResource SettingsCard}" Padding="8">
+                                <UniformGrid x:Name="ShareList" Columns="2"/>
+                            </Border>
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0" Text="The places shown under Share. Each opens its app when installed, otherwise its website."/>
+
                             <TextBlock Style="{StaticResource SectionTitle}" Text="Default style"/>
                             <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>

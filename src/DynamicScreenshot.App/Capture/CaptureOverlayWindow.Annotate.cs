@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using DynamicScreenshot.App.Controls;
 using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Editor.Tools;
@@ -23,6 +24,11 @@ internal partial class CaptureOverlayWindow : IEditorContext
 {
     private static readonly IReadOnlySet<Guid> NoIds = new HashSet<Guid>();
     private static readonly TimeSpan NoteDuration = TimeSpan.FromSeconds(1.6);
+    private static readonly TimeSpan HoldToOpenOptions = TimeSpan.FromMilliseconds(450);
+
+    private DispatcherTimer? _holdTimer;
+    private (OverlayToolInfo Info, ToggleButton Button)? _holdTarget;
+    private bool _suppressToolClick;
 
     private readonly List<(OverlayToolInfo Info, ToggleButton Button)> _toolButtons = [];
     private Dictionary<EditorTool, IEditorTool> _tools = [];
@@ -164,6 +170,19 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
     private void OnToolButtonClick(OverlayToolInfo info)
     {
+        if (_mode == OverlayMode.Live)
+        {
+            // The page is still and a tool was picked: pause the capture and draw on the area as it is now.
+            if (SuspendLiveForEditing())
+            {
+                _pausedTool = null; // this tool, not the one that waited
+                ActivateTool(info);
+            }
+
+            SyncToolButtons();
+            return;
+        }
+
         if (_toolInfo == info)
         {
             DropTool(); // a second click puts the tool down, as in Lightshot
@@ -176,6 +195,11 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
     private void ActivateTool(OverlayToolInfo info)
     {
+        if (_textGrab)
+        {
+            SetTextGrab(false); // picking a drawing tool turns Grab text off
+        }
+
         CommitTextEditing();
         CloseOptions();
         if (info.Shape is { } shape)
@@ -240,15 +264,12 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
         AddColorButton();
         AddUndoButton();
-        var extra = shown.Where(info => info.Group != OverlayToolCatalog.LightshotGroup).ToList();
-        if (extra.Count > 0)
+        foreach (var info in shown.Where(info => info.Group != OverlayToolCatalog.LightshotGroup))
         {
-            ToolStrip.Children.Add(new Rectangle { Style = (Style)FindResource("OverlayBarDivider") });
-            foreach (var info in extra)
-            {
-                AddToolButton(info);
-            }
+            AddToolButton(info); // no divider: the bar is split into two balanced columns instead
         }
+
+        AddSettingsButton();
 
         SyncToolButtons();
     }
@@ -262,15 +283,96 @@ internal partial class CaptureOverlayWindow : IEditorContext
             Content = new IconGlyph { Data = (Geometry)FindResource(info.IconKey), IconSize = 18 },
         };
         AutomationProperties.SetName(button, info.Name);
-        button.Click += (_, _) => OnToolButtonClick(info);
+        button.Click += (_, _) =>
+        {
+            if (_suppressToolClick)
+            {
+                _suppressToolClick = false; // the press already opened the options; letting go must not toggle the tool
+                SyncToolButtons();
+                return;
+            }
+
+            OnToolButtonClick(info);
+        };
+        button.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount >= 2)
+            {
+                e.Handled = true; // a double-click opens everything the tool offers, instead of toggling it again
+                EndToolHold();
+                ShowToolOptions(info, button);
+                return;
+            }
+
+            BeginToolHold(info, button);
+        };
+        button.PreviewMouseLeftButtonUp += (_, _) => EndToolHold();
+        button.MouseLeave += (_, _) => EndToolHold();
         button.MouseRightButtonUp += (_, e) =>
         {
-            ActivateTool(info); // right-click: pick the tool and show its color, size and style
-            OpenOptions(button);
+            ShowToolOptions(info, button); // right-click: pick the tool and show its color, size and style
             e.Handled = true;
         };
         ToolStrip.Children.Add(button);
         _toolButtons.Add((info, button));
+    }
+
+    // ---- press and hold, or double-click: the tool's options ----
+
+    private void BeginToolHold(OverlayToolInfo info, ToggleButton button)
+    {
+        _suppressToolClick = false;
+        if (_holdTimer is null)
+        {
+            _holdTimer = new DispatcherTimer { Interval = HoldToOpenOptions };
+            _holdTimer.Tick += (_, _) =>
+            {
+                _holdTimer.Stop();
+                if (_holdTarget is { } target && target.Button.IsPressed)
+                {
+                    _suppressToolClick = true;
+                    ShowToolOptions(target.Info, target.Button);
+                }
+
+                _holdTarget = null;
+            };
+        }
+
+        _holdTarget = (info, button);
+        _holdTimer.Stop();
+        _holdTimer.Start();
+    }
+
+    private void EndToolHold()
+    {
+        _holdTimer?.Stop();
+        _holdTarget = null;
+    }
+
+    /// <summary>
+    /// Picks the tool and opens its panel: every color, size and style it has (a double-click, a press and hold, or a
+    /// right-click on its button). During a scrolling capture this pauses it first, as picking a tool does.
+    /// </summary>
+    private void ShowToolOptions(OverlayToolInfo info, FrameworkElement anchor)
+    {
+        if (_mode == OverlayMode.Live)
+        {
+            if (!SuspendLiveForEditing())
+            {
+                SyncToolButtons();
+                return;
+            }
+
+            _pausedTool = null;
+        }
+
+        if (_toolInfo != info)
+        {
+            ActivateTool(info);
+        }
+
+        OpenOptions(anchor);
+        SyncToolButtons();
     }
 
     private void AddColorButton()
@@ -289,6 +391,23 @@ internal partial class CaptureOverlayWindow : IEditorContext
         button.Click += (_, _) => ToggleOptions(button);
         ToolStrip.Children.Add(button);
         _colorButton = button;
+    }
+
+    /// <summary>Settings, at the end of the tool bar: the capture closes and the Settings window opens.</summary>
+    private void AddSettingsButton()
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("OverlayActionButton"),
+            Width = 34,
+            Height = 34,
+            Margin = new Thickness(1),
+            Content = new IconGlyph { Data = (Geometry)FindResource("Icon.Settings"), IconSize = 18 },
+            ToolTip = "Settings",
+        };
+        AutomationProperties.SetName(button, "Settings");
+        button.Click += (_, _) => _coordinator.RequestSettings();
+        ToolStrip.Children.Add(button);
     }
 
     private void AddUndoButton()
@@ -311,14 +430,16 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
     private void SyncToolButtons()
     {
+        // While a scrolling capture runs, the tool that was in use stays lit: it comes back when the capture stops.
+        var lit = _toolInfo ?? (_mode is OverlayMode.Live or OverlayMode.Finishing ? _pausedTool : null);
         foreach (var (info, button) in _toolButtons)
         {
-            button.IsChecked = _toolInfo is { } active && OverlayToolCatalog.Matches(info, active.Tool, _options.Shape);
+            button.IsChecked = lit is { } active && OverlayToolCatalog.Matches(info, active.Tool, _options.Shape);
         }
 
         if (_colorSwatch is not null)
         {
-            _colorSwatch.Fill = AnnotationPainter.BrushFor(_options.ColorFor(_toolInfo?.Tool ?? EditorTool.Pen));
+            _colorSwatch.Fill = AnnotationPainter.BrushFor(_options.ColorFor(lit?.Tool ?? EditorTool.Pen));
         }
     }
 
@@ -420,6 +541,10 @@ internal partial class CaptureOverlayWindow : IEditorContext
     private void OnDocumentChanged()
     {
         Surface.Document = Document;
+        if (IsLiveSuspended)
+        {
+            ShowPreviewWithMarks(); // an edit made while locked shows in the long screenshot's preview at once
+        }
         if (_selectedId is { } id && Document.Find(id) is null)
         {
             SelectedId = null;

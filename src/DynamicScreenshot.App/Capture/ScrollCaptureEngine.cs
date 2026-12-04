@@ -30,7 +30,18 @@ internal sealed record EngineSnapshot(
     BitmapSource? Preview,
     bool GrowingAtStart,
     bool IsAuto,
-    bool IsPaused);
+    bool IsPaused,
+    PixelBuffer ViewFrame,
+    int ViewOffset,
+    bool CrossMotion,
+    PreviewPlacement PreviewAt);
+
+/// <summary>Where the preview sits in the long screenshot, and how a mark maps onto it.</summary>
+/// <param name="Start">The output line (column, sideways) the preview starts at.</param>
+/// <param name="Scale">Preview pixels per output pixel.</param>
+/// <param name="BodyShift">How far the first frame's content moved in the output.</param>
+/// <param name="CrossShift">The shift across the scroll axis (a trimmed scrollbar).</param>
+internal sealed record PreviewPlacement(int Start, double Scale, int BodyShift, int CrossShift);
 
 /// <summary>
 /// Runs a scrolling capture on a dedicated thread: scrolls the target (automatic, drag-driven or one step),
@@ -70,6 +81,9 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private volatile bool _stopRequested;
     private volatile bool _cancelRequested;
     private volatile bool _hasScrolled;
+    private volatile bool _crossMotion;
+    private int _previewStart;
+    private double _previewScale = 1;
 
     // Loop state (engine thread only).
     private StitchSession? _session;
@@ -298,24 +312,43 @@ internal sealed class ScrollCaptureEngine : IDisposable
         }
 
         var previous = _lastFrame!;
+        SetStatus(EngineStatus.Scrolling, "Scrolling and stitching…"); // lets the overlay hide its tools at once
+        Publish();
         frame = WaitForStable(grabber, frame);
         _lastFrame = frame;
         var update = _session!.AddFrame(frame);
+        if (!_hasScrolled && !update.Aligned && CrossAxisMotion.Moved(previous, frame, _axis))
+        {
+            _crossMotion = true; // the user scrolled the other way before anything was captured: the overlay switches
+            Publish(force: true);
+            return;
+        }
         if (update.LinesAdded > 0)
         {
             MarkGrowth(update);
             SetStatus(EngineStatus.Watching, IdleMessage);
             Publish(force: true);
         }
+        else if (update.Aligned || update.Kind == StitchUpdateKind.NoMovement)
+        {
+            SetStatus(EngineStatus.Watching, IdleMessage); // scrolled back over captured content, or nothing moved
+            Publish();
+        }
         else if (update.Kind == StitchUpdateKind.Failed && ChangedRowFraction(previous, frame) > SmallChangeFraction)
         {
-            SetStatus(EngineStatus.NeedsAttention, "That jump was too big to line up — scroll back a little.");
+            string reason = update.Message ?? "That jump was too big to line up.";
+            SetStatus(EngineStatus.NeedsAttention, $"{reason.TrimEnd('.')} — scroll back a little.");
             Publish(force: true);
         }
         else if (update.Kind == StitchUpdateKind.LimitReached)
         {
             SetStatus(EngineStatus.EndReached, "Maximum length reached — press Done.");
             Publish(force: true);
+        }
+        else
+        {
+            SetStatus(EngineStatus.Watching, IdleMessage); // a small change that didn't line up (an animation)
+            Publish();
         }
     }
 
@@ -657,7 +690,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
 
         long now = Environment.TickCount64;
         bool previewDue = _hasScrolled && (force || now - _lastPreviewAt >= PreviewIntervalMs);
-        string key = $"{_status}|{_message}|{session.OutputLength}|{auto}|{paused}";
+        string key = $"{_status}|{_message}|{session.OutputLength}|{auto}|{paused}|{session.CurrentOffset}";
         if (!previewDue && !force && key == _lastPublishedKey)
         {
             return;
@@ -671,15 +704,26 @@ internal sealed class ScrollCaptureEngine : IDisposable
             _lastPreviewAt = now;
         }
 
-        handler(new EngineSnapshot(_status, _message, session.OutputWidth, session.OutputHeight, session.FramesAccepted, preview, _growingAtStart, auto, paused));
+        handler(new EngineSnapshot(_status, _message, session.OutputWidth, session.OutputHeight, session.FramesAccepted, preview, _growingAtStart, auto, paused,
+            session.CurrentFrameCanonical, session.CurrentOffset, _crossMotion,
+            new PreviewPlacement(_previewStart, _previewScale, session.BodyShift, -session.LeadingTrim)));
     }
 
+    /// <summary>
+    /// The long screenshot around the current view (above and below it, or both sides), so scrolling back and forth
+    /// shows everything captured there. Remembers where it starts and its scale, so the overlay can draw the marks in.
+    /// </summary>
     private BitmapSource BuildPreview(StitchSession session)
     {
-        int lines = Math.Min(session.OutputLength, Math.Max(session.FrameLength * 2, 1200));
-        var edge = _growingAtStart ? session.ComposeHead(lines) : session.ComposeTail(lines);
-        int cross = session.Axis == StitchAxis.Vertical ? edge.Width : edge.Height;
-        var small = cross > PreviewCrossPixels ? PixelScaler.Downscale(edge, (double)PreviewCrossPixels / cross) : edge;
+        int lines = Math.Min(session.OutputLength, Math.Max(session.FrameLength * 3, 1600));
+        int center = session.CurrentOutputPosition + (session.FrameLength / 2);
+        int start = Math.Clamp(center - (lines / 2), 0, Math.Max(0, session.OutputLength - lines));
+        var part = session.ComposeRange(start, lines);
+        int cross = session.Axis == StitchAxis.Vertical ? part.Width : part.Height;
+        double scale = cross > PreviewCrossPixels ? (double)PreviewCrossPixels / cross : 1;
+        var small = scale < 1 ? PixelScaler.Downscale(part, scale) : part;
+        _previewStart = start;
+        _previewScale = session.Axis == StitchAxis.Vertical ? (double)small.Width / part.Width : (double)small.Height / part.Height;
         return BitmapInterop.ToBitmapSource(small, opaque: true);
     }
 

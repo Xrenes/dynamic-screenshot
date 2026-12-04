@@ -105,6 +105,39 @@ public sealed class StitchSessionTests
     }
 
     [Fact]
+    public void Compose_CapturesBothWays_WhenJumpingBackDownPastTheStart()
+    {
+        // Start mid-page, go up two steps, then a fast scroll down lands where the last frame no longer overlaps.
+        var session = new StitchSession(Page.CropRows(1000, FrameLength), StitchAxis.Vertical);
+        Assert.Equal(StitchUpdateKind.Prepended, session.AddFrame(Page.CropRows(800, FrameLength)).Kind);
+        Assert.Equal(StitchUpdateKind.Prepended, session.AddFrame(Page.CropRows(600, FrameLength)).Kind);
+
+        var jump = session.AddFrame(Page.CropRows(1300, FrameLength)); // 700 px from the last frame: no overlap
+        Assert.Equal(StitchUpdateKind.Appended, jump.Kind);
+        Assert.Equal(StitchUpdateKind.Appended, session.AddFrame(Page.CropRows(1600, FrameLength)).Kind);
+        Assert.Equal(StitchUpdateKind.Appended, session.AddFrame(Page.CropRows(Page.Height - FrameLength, FrameLength)).Kind);
+
+        var expected = Page.CropRows(600, Page.Height - 600);
+        var result = session.Compose();
+        Assert.True(result.ContentEquals(expected), TestImages.Describe(result, expected));
+    }
+
+    [Fact]
+    public void Compose_CapturesBothWays_WhenJumpingBackUpPastTheStart()
+    {
+        var session = new StitchSession(Page.CropRows(1000, FrameLength), StitchAxis.Vertical);
+        Assert.Equal(StitchUpdateKind.Appended, session.AddFrame(Page.CropRows(1200, FrameLength)).Kind);
+        Assert.Equal(StitchUpdateKind.Appended, session.AddFrame(Page.CropRows(1400, FrameLength)).Kind);
+
+        Assert.Equal(StitchUpdateKind.Prepended, session.AddFrame(Page.CropRows(700, FrameLength)).Kind);
+        Assert.Equal(StitchUpdateKind.Prepended, session.AddFrame(Page.CropRows(400, FrameLength)).Kind);
+
+        var expected = Page.CropRows(400, 1500);
+        var result = session.Compose();
+        Assert.True(result.ContentEquals(expected), TestImages.Describe(result, expected));
+    }
+
+    [Fact]
     public void AddFrame_ReportsNoMovement_ForAnIdenticalFrame()
     {
         var session = new StitchSession(Page.CropRows(0, FrameLength), StitchAxis.Vertical);
