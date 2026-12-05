@@ -104,15 +104,15 @@ internal static partial class UiFlowTests
             var overlay = Overlays().First(o => o.Monitor.Bounds.Contains(area.X + 5, area.Y + 5));
             check.Expect(overlay.SizeText.Text == $"{area.Width} × {area.Height}", "the other app's page area is selected");
 
-            await InputDriver.KeysAsync(InputDriver.Down); // ↓ starts the scrolling capture; holding it keeps scrolling
+            await InputDriver.KeysAsync(InputDriver.Down); // ↓ starts the scrolling capture; the wheel does the scrolling
             check.Expect(await WaitUntil(() => overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), "↓ starts the scrolling capture");
-            bool ended = await ScrollToEndAsync(overlay, TimeSpan.FromSeconds(90));
-            check.Expect(ended, $"holding ↓ reaches the end (status: '{overlay.LiveStatus.Text}')");
+            bool ended = await ScrollToEndAsync(overlay, area, TimeSpan.FromSeconds(90));
+            check.Expect(ended, $"wheel turns beside the page scroll it to the end (status: '{overlay.LiveStatus.Text}')");
             check.Expect(overlay.PreviewCard.IsVisible && overlay.PreviewImage.Source is not null, "live preview shows the growing screenshot");
 
             if (overlay.IsCapturingLive && HasForeground(overlay))
             {
-                await InputDriver.KeysAsync(InputDriver.Enter); // Done (only while the overlay is there to take it)
+                await FinishCaptureAsync(overlay); // Done, then the editor (only while the overlay is there)
             }
 
             await WaitUntil(() => result is not null, TimeSpan.FromSeconds(10));
@@ -126,7 +126,7 @@ internal static partial class UiFlowTests
             double scale = Monitors.FromPoint(Monitors.GetAll(), area.X, area.Y).Scale;
             var (rowsOk, rowDetails) = ScrollFixtureWindow.VerifyVertical(result.Image, scale);
             check.Expect(rowsOk, rowDetails);
-            return check.Result($"selected another app with the mouse, ↓ started the scrolling capture and held ↓ scrolled to the end, Enter finished: {result.Image.Width}×{result.Image.Height} px. {rowDetails}");
+            return check.Result($"selected another app with the mouse, ↓ started the scrolling capture and wheel turns scrolled to the end, Enter finished: {result.Image.Width}×{result.Image.Height} px. {rowDetails}");
         }
         finally
         {
@@ -203,11 +203,11 @@ internal static partial class UiFlowTests
                 await InputDriver.DragAsync(new Point(area.X, area.Y), new Point(area.Right, area.Bottom));
                 var overlay = Overlays().First(o => o.Monitor.Bounds.Contains(area.X + 5, area.Y + 5));
                 await InputDriver.KeysAsync(InputDriver.Down);
-                bool ended = await ScrollToEndAsync(overlay, TimeSpan.FromSeconds(90));
+                bool ended = await ScrollToEndAsync(overlay, area, TimeSpan.FromSeconds(90));
                 string status = overlay.LiveStatus.Text;
                 if (overlay.IsCapturingLive && HasForeground(overlay))
                 {
-                    await InputDriver.KeysAsync(InputDriver.Enter);
+                    await FinishCaptureAsync(overlay);
                 }
 
                 await WaitUntil(() => result is not null, TimeSpan.FromSeconds(10));

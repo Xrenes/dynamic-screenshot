@@ -11,11 +11,11 @@ using DynamicScreenshot.Core.Stitching;
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// Live scrolling capture, started by the mouse wheel or an arrow key on the selected area. The selection becomes a
-/// real hole in the overlay so the actual app shows through and still receives the user's own mouse wheel. The engine
-/// scrolls, watches for changes and stitches; the overlay shows progress and a live preview (only now, not before).
-/// The drawing tools pause meanwhile: what was drawn is kept, and the tool comes back when the capture stops — on the
-/// area if nothing was captured, or in the editor, on the long screenshot, after "Done".
+/// Live scrolling capture, started by a direction button (or arrow key) on the selected area. The selection becomes a
+/// real hole in the overlay so the actual app shows through and receives the user's own mouse wheel. The engine
+/// watches the scrolling (and scrolls one step per wheel turn outside the area) and stitches; the overlay shows
+/// progress and a live preview (only now, not before). The drawing tool pauses, lit, while the page moves: what was
+/// drawn stays on screen, and the tool comes back when the capture stops — on the area, or in the editor after Done.
 /// </summary>
 internal partial class CaptureOverlayWindow
 {
@@ -54,7 +54,11 @@ internal partial class CaptureOverlayWindow
         _mode = OverlayMode.Live;
         _liveAxis = direction.Axis();
         _liveDirection = direction;
+        _armedDirection = direction;
         _livePaused = false;
+        _marksWindow?.HideMarks();
+        SyncToolButtons(); // the paused tool stays lit, so it's clear what you were using
+        SyncDirectionButtons();
         _escapeArmedUntil = default;
         Cursor = Cursors.Arrow;
         LiveStatus.Text = "Starting…";
@@ -79,6 +83,7 @@ internal partial class CaptureOverlayWindow
             }
         });
         _engine = engine;
+        StartLiveIdleWatch();
         engine.Start();
         // Chromium ignores wheel messages unless the window under the scroll point is its own, so make sure
         // the live hole really exposes the app there.
@@ -119,6 +124,19 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
+        if (_mode == OverlayMode.Live && snapshot.CrossMotion && _engine?.HasScrolled != true)
+        {
+            // Unlocked and scrolled sideways (or up and down on a sideways capture) first: follow that way instead.
+            var other = _liveAxis == StitchAxis.Vertical ? ScrollDirection.Right : ScrollDirection.Down;
+            TrySwitchAxis(other);
+            return;
+        }
+
+        if (_mode == OverlayMode.Live)
+        {
+            OnLiveView(snapshot);
+        }
+
         LiveSize.Text = $"{snapshot.Width:N0} × {snapshot.Height:N0} px";
         if (DateTime.UtcNow >= _escapeArmedUntil && DateTime.UtcNow >= _statusHeldUntil)
         {
@@ -137,17 +155,11 @@ internal partial class CaptureOverlayWindow
 
         if (snapshot.Preview is not null)
         {
-            PreviewImage.Source = snapshot.Preview;
-            if (_liveAxis == StitchAxis.Vertical)
-            {
-                PreviewImage.VerticalAlignment = snapshot.GrowingAtStart ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-                PreviewImage.HorizontalAlignment = HorizontalAlignment.Center;
-            }
-            else
-            {
-                PreviewImage.HorizontalAlignment = snapshot.GrowingAtStart ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-                PreviewImage.VerticalAlignment = VerticalAlignment.Center;
-            }
+            // The long screenshot around where you are, with your edits drawn in where they belong.
+            _lastPreview = (snapshot.Preview, snapshot.PreviewAt);
+            PreviewImage.VerticalAlignment = VerticalAlignment.Center;
+            PreviewImage.HorizontalAlignment = HorizontalAlignment.Center;
+            ShowPreviewWithMarks();
         }
 
         UpdateLiveButtons();
@@ -156,25 +168,60 @@ internal partial class CaptureOverlayWindow
 
     private void UpdateLiveButtons()
     {
-        PauseIcon.Data = (Geometry)FindResource(_livePaused ? "Icon.Play" : "Icon.Pause");
-        PauseButton.ToolTip = _livePaused ? "Resume (P)" : "Pause (P)";
+        bool stopped = _livePaused || IsLiveSuspended;
+        PauseIcon.Data = (Geometry)FindResource(stopped ? "Icon.Play" : "Icon.Pause");
+        PauseButton.ToolTip = stopped ? "Go on capturing (P)" : "Stop capturing (P)";
         LiveStopButton.ToolTip = _engine?.HasScrolled == true ? "Discard (Esc twice)" : "Back to the area (Esc)";
     }
 
     private void OnPauseClick(object sender, RoutedEventArgs e) => TogglePause();
 
+    /// <summary>The capture bar's pause button: the same as pressing the lit direction (stop), or going on again.</summary>
     private void TogglePause()
     {
-        _livePaused = !_livePaused;
-        _engine?.SetPaused(_livePaused);
+        if (IsLiveSuspended)
+        {
+            ResumeLiveCapture(null); // stopped with the tools out: go on the way it was going
+            return;
+        }
+
+        if (_mode != OverlayMode.Live)
+        {
+            return;
+        }
+
+        if (_livePaused)
+        {
+            ResumeEngine(_liveDirection);
+        }
+        else
+        {
+            StopCapturing();
+        }
+
+        SyncDirectionButtons();
         UpdateLiveButtons();
     }
 
-    private async void OnFinishClick(object sender, RoutedEventArgs e) => await FinishLiveAsync("the Done button");
+    /// <summary>Done: stops scrolling. The area then holds still for editing; save or copy from the action bar.</summary>
+    private void OnFinishClick(object sender, RoutedEventArgs e)
+    {
+        if (_mode == OverlayMode.Live)
+        {
+            StopCapturing();
+            SyncDirectionButtons();
+            UpdateLiveButtons();
+        }
+    }
 
     /// <summary>The bar's close button: back to the area while nothing was captured, otherwise discard.</summary>
     private void OnLiveStopClick(object sender, RoutedEventArgs e)
     {
+        if (IsLiveSuspended)
+        {
+            ResumeLiveCapture(null);
+        }
+
         if (_engine?.HasScrolled == true)
         {
             _coordinator.Cancel();
@@ -193,7 +240,10 @@ internal partial class CaptureOverlayWindow
                 HandleLiveEscape();
                 return true;
             case Key.Enter:
-                _ = FinishLiveAsync("Enter");
+                StopCapturing(); // stop scrolling, then save the long screenshot right away
+                SyncDirectionButtons();
+                UpdateLiveButtons();
+                QuickSave();
                 return true;
             case Key.P:
                 TogglePause();
@@ -246,15 +296,18 @@ internal partial class CaptureOverlayWindow
         }
 
         _mode = OverlayMode.Selected;
+        _armedDirection = null;
+        _marksWindow?.HideMarks();
         Log.Info("Scrolling capture stopped before anything was captured; back to the selected area.");
         ResumeTools();
+        SyncDirectionButtons();
+        UpdateLiveButtons();
         LayoutChrome();
     }
 
     /// <summary>Stops the engine without waiting for its thread; its result is not needed.</summary>
     private void StopEngineQuietly()
     {
-        StopDirectInput();
         var engine = _engine;
         _engine = null;
         PreviewImage.Source = null;
@@ -268,8 +321,9 @@ internal partial class CaptureOverlayWindow
         _ = Task.Run(engine.Dispose); // its thread may take a moment to notice; don't hold up the window
     }
 
-    /// <param name="trigger">What finished it (Enter or the Done button), for the log.</param>
-    private async Task FinishLiveAsync(string trigger)
+    /// <param name="trigger">What finished it, for the log.</param>
+    /// <param name="action">What happens to the long screenshot: the editor, or a quick copy, save or print.</param>
+    private async Task FinishLiveAsync(string trigger, CaptureAction action = CaptureAction.Edit, string? savePath = null, CaptureExport? export = null)
     {
         if (_engine is not { } engine || _mode == OverlayMode.Finishing)
         {
@@ -277,11 +331,13 @@ internal partial class CaptureOverlayWindow
         }
 
         Log.Info($"Finishing the scrolling capture ({trigger}).");
-        StopDirectInput();
         _mode = OverlayMode.Finishing;
+        _marksWindow?.HideMarks();
+        SyncDirectionButtons();
         LiveStatus.Text = "Finishing — putting the screenshot together…  (Esc cancels)";
         LiveDot.Visibility = Visibility.Collapsed;
         FinishSpinner.Visibility = Visibility.Visible;
+        LayoutChrome(); // the live preview is gone at once: only the capture bar's progress stays while it is put together
         try
         {
             var capture = await engine.FinishAsync();
@@ -298,9 +354,9 @@ internal partial class CaptureOverlayWindow
 
             // What was drawn before scrolling moves onto the long screenshot with its content, and the editor picks
             // up the tool that was in use.
-            var document = AnnotationTransfer.OntoStitched(Document, _selection, capture.Image, capture.Placement);
-            var start = new EditorStart(_options, _pausedTool?.Tool ?? EditorTool.Select);
-            _coordinator.Complete(new CaptureResult(document, CaptureAction.Edit, ToScreen(_selection), start));
+            var document = AnnotationTransfer.OntoStitched(Document, _selection, capture.Image, PlacementForMarks(capture.Placement));
+            var start = new EditorStart(_options, _toolInfo?.Tool ?? _pausedTool?.Tool ?? EditorTool.Select);
+            _coordinator.Complete(new CaptureResult(document, action, ToScreen(_selection), start, savePath, export));
         }
         catch (Exception ex)
         {

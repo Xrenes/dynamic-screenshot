@@ -3,10 +3,23 @@
 # Dynamic Screenshot
 
 A lightweight Windows screenshot tool for capturing **more than fits on the screen**. Press **Alt + S** to select
-an area, then extend it: the app scrolls the content for you, or follows your own mouse wheel, and stitches
-everything into one long (or wide) image. Annotate it in a minimal editor and save it as **PNG, JPEG or PDF**.
+an area, unlock scrolling and scroll with your mouse wheel: the app follows and stitches everything into one long
+(or wide) image. Draw on it as you go, then save, copy or share it as **PNG, JPEG or PDF**, all without leaving the
+capture.
 
 <p align="center"><img src="docs/editor.png" width="560" alt="The editor with annotations"></p>
+
+## Download
+
+Two ways to get it, both from the [Releases](../../releases) page (Windows 10 2004 or later, 64-bit):
+
+- **Click and run**: `DynamicScreenshot-<version>-portable.exe`. One file, nothing to install. Double-click it and
+  it sits in the tray; press Alt + S.
+- **Windows installer**: `DynamicScreenshot-<version>-setup.msi`. Installs for your user only (no admin needed),
+  adds a Start menu shortcut, and uninstalls from Settings › Apps.
+
+To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK and
+`dotnet tool install --global wix --version 5.0.2`). They land in `dist\`.
 
 ## Features
 
@@ -17,35 +30,41 @@ everything into one long (or wide) image. Annotate it in a minimal editor and sa
 
 **Capture, the Lightshot way**
 - Global shortcut **Alt + S** (configurable).
-- The desktop is softly blurred and dimmed; the area you select stays sharp. Blur and dim strength are adjustable.
+- The screen stays as it is (no blur or dimming); the selected area gets a frame.
 - Click a window or its content area to select it (scroll the mouse wheel to switch between the content area and the
   whole window), or drag any rectangle. Resize it on the spot from its edges and corners, or drag it to move it.
-  **Esc** makes it all disappear.
-- A **tool bar** stands beside the area and an **action bar** lies under it, as in Lightshot (they move to the other
-  side, or inside, near the screen edges). Draw right on the area: **pen, line, arrow, rectangle, marker, text,
-  color** and **undo**, then Dynamic Screenshot's own **select, ellipse, numbered steps, stickers, spotlight, blur,
-  redact** and **eraser**. Click a tool again (or press Esc, or right-click) to put it down and adjust the area again.
-  The color button (or a right-click on a tool) opens the tool's color, size and style; **Ctrl + wheel** changes the size.
-- The action bar: **copy the text** in the area, **open in the editor** (Enter), **print**, **copy** (Ctrl+C),
-  **save** (Ctrl+S, PNG, JPEG or PDF) and **close** (Esc). What you drew comes along.
+  While you adjust a corner or edge, a small **magnifier** shows it zoomed in, so it lands on the exact pixel. It
+  floats just outside the area, so it never covers what you're selecting.
+  **Enter** with nothing selected saves the whole screen. **Esc** makes it all disappear.
+- Every panel has its own side: the **tools** (with the scroll lock above them) on the right, the **action bar** at
+  the bottom, the **live preview** on the left and the capture bar on top. The live preview stays outside the area
+  (past the tools on the right when the left has no room); only when there's no room outside, near a screen edge, does
+  a panel move inside the area on its own side.
+- Draw right on the area: **pen, line, arrow, rectangle, marker, text, color** and **undo**, then **select, ellipse,
+  numbered steps, stickers, blur, redact** and **eraser**, and a **Settings** button. Click a tool again (or press
+  Esc) to put it down. **Double-click a tool, press and hold it, or right-click it** to open its color, size and style.
+- **The mouse wheel sizes things, live**: with a tool picked it makes the line thicker or the text, steps or stickers
+  bigger (up is bigger), with a sample of the new size at the mouse that fades a moment later. While typing it sizes
+  the text; with Select it sizes the picked mark (a run of turns is one undo step). Lines start thicker than before.
+- The action bar: **grab text** (drag a box over just the text you want), **copy all the text**, **print**,
+  **copy** (image, half size or text), **save** (PNG, JPEG or PDF, size, Quick save or Save as…), **share** and
+  **close**. **Enter** quick-saves straight to your screenshots folder. What you drew comes along.
+- **Share**: app icons for WhatsApp, Messenger, Facebook and Email (Telegram, Discord, Teams and X can be switched on
+  in Settings). If the app is installed the screenshot goes into its own sharing, attached (Telegram's send dialog, a
+  new email, or the Windows Share panel); otherwise its website opens with the screenshot copied, to paste.
 
-**Dynamic scrolling: the mouse wheel or the arrow keys**
-- With an area selected, press **↓ ↑ ← →** or turn the **mouse wheel** (Shift + wheel or a tilt wheel for sideways)
-  and the scrolling capture starts that way, even with a drawing tool picked. Once something has been captured, the
-  direction stays on that axis: up/down or left/right.
-- While it scrolls, the drawing tools **pause**; nothing you drew is lost. Press **Esc** before anything was captured
-  and you are back on the area with the same tool. After **Done**, the long screenshot opens in the editor with your
-  drawings moved onto the content they were drawn on, and the same tool picked.
-- If the area can't scroll that way (most web pages don't scroll sideways), one press is enough for the capture bar
-  to say so, and pressing another arrow simply starts over in that direction.
-- Hold an arrow key to keep scrolling. **Ctrl + arrows** move the selection.
-- The **live preview** appears only once scrolling starts, and grows as it scrolls.
-- Open editor and Settings windows step aside while you capture, so you select (and scroll) the apps behind them;
-  they come back afterwards.
-
+**Dynamic scrolling: the scroll lock**
+- Above the tools sits the **🔒 Locked** button. Click it to unlock scrolling, then scroll the page with your mouse
+  wheel over the area (or turn the wheel elsewhere on the screen to scroll one step). Nothing scrolls by itself.
+  Up and down by default; Shift + wheel (or scrolling sideways first) captures left and right.
+- Scroll up a little and then far down (or the other way): everything you pass is captured once, in order.
+- **Done** (or the lock) locks it again: the area holds still and the tools come back, so you can draw on it.
+  Nothing can be edited while it is unlocked. Unlock to go on; Enter, Save, Copy or Share finish with the whole long
+  screenshot, and the live preview is gone the moment you press one of them.
+- **What you drew stays on the content it was drawn on**: on screen while the page moves, in the live preview (which
+  shows the long screenshot around where you are), and in the result.
 **Scrolling capture (vertical and horizontal)**
-- Scroll with the arrow keys or the mouse wheel, or scroll the app yourself. The selection becomes a live window into
-  the app.
+- Scroll the app yourself with the mouse wheel; the selection becomes a live window into the app.
 - Live preview of the growing screenshot. Sticky headers and footers are kept once, and scrollbars are trimmed away.
 - Frames are matched pixel-exactly. If the content is too repetitive to line up safely, the app stops and asks you
   instead of stitching a guess. Work already captured is never lost.
@@ -68,7 +87,8 @@ everything into one long (or wide) image. Annotate it in a minimal editor and sa
 - **Selectable text in PDFs**: the text in the screenshot is read with the text recognition built into Windows
   (offline, on this PC) and laid invisibly over the picture, so it can be highlighted, searched and copied while the
   page looks exactly the same. Redacted areas stay unreadable. On by default; switch it off in Export or Settings.
-- **Copy text** (Ctrl + Shift + C) copies the text in the screenshot to the clipboard.
+- **Copy text** (Ctrl + Shift + C) copies the text in the screenshot to the clipboard; **Grab text** copies just the
+  text in a box you drag over it (in the editor's top bar and in the capture's action bar).
 - Long jobs (opening a big capture, saving, reading text) show a loading card with progress instead of freezing.
 - Output size of 100%, 75%, 50% or 25%. Use **Save as…** or **Quick save** to your screenshots folder.
 
@@ -88,10 +108,10 @@ Everything stays on your PC.
 | Where | Keys |
 |---|---|
 | Anywhere | **Alt + S** start a capture |
-| Area selected | **Enter** open in the editor · **Ctrl + C** copy · **Ctrl + S** save · **Ctrl + P** print · **Ctrl + Shift + C** copy text · **Ctrl + Z / Y** undo / redo · **↓ ↑ ← →** or wheel: scroll capture that way · **Ctrl + wheel** tool size · **Ctrl + arrows** move · **Esc** put the tool down, then close |
-| Overlay tools | **P** pen · **L** line · **A** arrow · **R** rectangle · **H** marker · **T** text · **V** select · **O** ellipse · **N** step · **S** stickers · **F** spotlight · **B** blur · **D** redact · **E** eraser |
-| Scroll capture | **P** pause · arrows one step (hold to keep going) · **Enter** done · **Esc** back to the area (twice to discard once something was captured) |
-| Editor tools | **V** select · **C** crop · **P** pen · **H** highlighter · **A** arrow · **R** shape · **T** text · **N** step · **S** stickers · **F** spotlight · **B** blur · **D** redact · **E** eraser |
+| Area selected | **Enter** quick save (with nothing selected: the whole screen) · **Ctrl + C** copy · **Ctrl + S** save · **Ctrl + P** print · **Ctrl + Shift + C** copy text · **Ctrl + Z / Y** undo / redo · **↓ ↑ ← →** unlock scrolling · **wheel** tool, text or mark size · **Ctrl + arrows** move · **Esc** put the tool down, then close |
+| Overlay tools | **P** pen · **L** line · **A** arrow · **R** rectangle · **H** marker · **T** text · **V** select · **O** ellipse · **N** step · **S** stickers · **B** blur · **D** redact · **E** eraser |
+| Scroll capture | **Done** or the lock: lock and edit · wheel beside the area: one step · **Enter** lock and save · **Esc** back to the area (twice to discard once something was captured) |
+| Editor tools | **V** select · **C** crop · **P** pen · **H** highlighter · **A** arrow · **R** shape · **T** text · **N** step · **S** stickers · **B** blur · **D** redact · **E** eraser |
 | Editor | **Ctrl + Z / Y** undo / redo · **Ctrl + C** copy · **Ctrl + Shift + C** copy text · **Ctrl + S** export · **Ctrl + 0 / 1** fit window / width · **Delete** remove selection |
 
 ## Build and run
@@ -112,7 +132,7 @@ Start it with `--settings` to open Settings straight away, `--capture` to start 
 ## Tests
 
 ```powershell
-dotnet test                                   # 232 unit tests: stitching, overlay input rules and bar placement, PDF + text layer, OCR tiling, editing, settings
+dotnet test                                   # 241 unit tests: stitching, overlay input rules and bar placement, PDF + text layer, OCR tiling, editing, settings
 .\DynamicScreenshot.exe --selftest --browser --ui --report .\selftest
 ```
 
@@ -121,12 +141,17 @@ marker on every row, so each stitched result is checked row by row for missing, 
 `--browser` adds a real Microsoft Edge page (temporary profile). `--ui` drives the actual windows with mouse and
 keyboard input, so don't touch the mouse while it runs.
 
-Lightshot-style overlay (passing on Windows 10 at 1920×1080):
+Capture overlay with the direction keys (passing on Windows 11 at 3840×2160):
 
 | Check | Result |
 |---|---|
-| UI: select, resize on the spot, tool bar beside and action bar under the area, pen, arrow, undo, color panel, Esc in layers, move, Enter and Ctrl + C (21 checks) | pass |
-| UI: ↓ and the mouse wheel start a scrolling capture with the pen picked; the pen pauses, the preview shows only then, and both come back when the capture stops (15 checks) | pass |
+| UI: select, resize on the spot, direction keys above the tool bar, action bar under the area, pen, arrow, undo, color panel, press-and-hold and double-click open a tool's options, Esc in layers, move, Enter and Ctrl + C (27 checks) | pass |
+| UI: the magnifier shows only while adjusting a corner or edge, centered on it and outside the area; the wheel sizes each tool (with a sample at the mouse that fades), the line being drawn, the text being typed and a picked mark (one undo step); lines start thicker (35 checks) | pass |
+| UI: ↓ and its button start a capture with the pen picked; the pen pauses but stays lit, the drawing stays on screen, the live preview shows outside the area, the lit direction (or Esc) stops it and everything comes back; the wheel alone starts nothing (37 checks) | pass |
+| UI: direction buttons and keys: nothing scrolls by itself, the wheel over the page is captured, the lit key stops, holding a key doesn't repeat, → beside the page steps right, → then ↓ on a page that can't scroll sideways, editor in front (35 checks) | rows/columns verified |
+| UI: draw in the middle of a capture: stop, draw, go on, finish; the drawing shows over the live page and lands on the same pixels of content in the long screenshot (13 checks) | pass |
+| UI: scroll capture of another app, and of an Edge web page, to the end with wheel turns beside the page | 150/150 rows |
+| UI: the same directions on an Edge web page (15 checks) | rows verified |
 
 Earlier version (all passing on Windows 10 at 1920×1080; middle-click and Space auto-scroll have since been removed):
 
@@ -184,7 +209,9 @@ tools/make-icon.ps1          Generates the app icon
 
 - Current Chrome and Edge versions don't expose the page as a separate window, so a click selects the whole
   browser window. Drag to select just the page area.
-- Apps that ignore mouse-wheel input can't be auto-scrolled. Scroll them yourself while the capture is live.
+- Apps that ignore wheel input sent by another app don't move when you turn the wheel beside the area. Scroll them
+  with the wheel over the area instead; the capture follows.
+- Your drawings are hidden for a moment while the page moves, and come back in place as soon as it is still.
 - Endless feeds have no end: press **Done** when you have enough.
 - Protected (DRM) content captures as black. PDFs are image-based, so their text isn't selectable.
 - Not in this version: two-direction (grid) capture, mobile apps, and Lightshot's online upload and share (screenshots

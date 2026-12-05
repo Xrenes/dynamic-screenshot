@@ -21,6 +21,17 @@ public sealed class FramePlacementTests
     }
 
     [Fact]
+    public void PointsBeyondTheFrame_AreContent_NotTheStickyStrips()
+    {
+        var placement = new FramePlacement(StitchAxis.Vertical, FrameLength, HeaderLines: 40, FooterLines: 30, BodyShift: 700, FooterShift: 2000, CrossShift: 0);
+
+        Assert.Equal((0, 0), placement.OffsetAt(10));          // in the header
+        Assert.Equal((0, 700), placement.OffsetAt(-300));      // scrolled out above: content further up the page
+        Assert.Equal((0, 2000), placement.OffsetAt(490));      // in the footer
+        Assert.Equal((0, 700), placement.OffsetAt(900));       // scrolled out below: content further down
+    }
+
+    [Fact]
     public void ScrollingDown_LeavesTheFirstFrameAtTheTop()
     {
         var session = new StitchSession(Page.CropRows(0, FrameLength), StitchAxis.Vertical);

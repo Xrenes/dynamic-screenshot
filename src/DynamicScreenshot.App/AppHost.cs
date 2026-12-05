@@ -42,6 +42,7 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += (_, _) => StartCapture();
         _capture.Completed += OnCaptureCompleted;
+        _capture.SettingsRequested += (_, _) => ShowSettings();
         _capture.Failed += (_, message) => _tray.Notify("Capture failed", message, isWarning: true);
     }
 

@@ -56,6 +56,13 @@ public sealed class StitchSession
     private readonly List<PixelBuffer> _above = [];
     private PixelBuffer _reference;
     private int _referenceOffset;
+
+    // The top-most and bottom-most frames seen, so a quick jump back across already-captured content (up a little,
+    // then far down) still lines up when it no longer overlaps the last frame.
+    private PixelBuffer _topFrame;
+    private int _topOffset;
+    private PixelBuffer _bottomFrame;
+    private int _bottomOffset;
     private bool _initialized;
     private PixelBuffer? _headerPixels;
     private PixelBuffer? _footerPixels;
@@ -77,6 +84,8 @@ public sealed class StitchSession
         FrameWidth = canonical.Width;
         FrameLength = canonical.Height;
         _reference = canonical;
+        _topFrame = canonical;
+        _bottomFrame = canonical;
         _below.Add(canonical);
         _contentEnd = canonical.Height;
         _contentLines = canonical.Height;
@@ -101,6 +110,24 @@ public sealed class StitchSession
 
     /// <summary>Length of the part of the frame that actually scrolls (excludes sticky header/footer).</summary>
     public int LastMovingLength { get; private set; }
+
+    /// <summary>The last frame that lined up (canonical: transposed for sideways captures).</summary>
+    public PixelBuffer CurrentFrameCanonical => _reference;
+
+    /// <summary>
+    /// How far along the scroll axis <see cref="CurrentFrameCanonical"/> is from the first frame (positive: further
+    /// down or right). A point drawn on the current view lands this much further along than on the first frame.
+    /// </summary>
+    public int CurrentOffset => _referenceOffset;
+
+    /// <summary>How far content rows of the first frame moved in the output (rows added above, minus the header move).</summary>
+    public int BodyShift => _initialized ? (_headerPixels?.Height ?? 0) - _contentStart : 0;
+
+    /// <summary>Columns trimmed off the leading edge (scrollbar), which shift everything across the scroll axis.</summary>
+    public int LeadingTrim => EffectiveTrim().Leading;
+
+    /// <summary>Where the top (left) of the current view is in the output, along the scroll axis.</summary>
+    public int CurrentOutputPosition => Math.Clamp(_referenceOffset + BodyShift, 0, Math.Max(0, OutputLength - 1));
 
     public int OutputLength => (_headerPixels?.Height ?? 0) + _contentLines + (_footerPixels?.Height ?? 0);
 
@@ -155,9 +182,38 @@ public sealed class StitchSession
         }
 
         var alignment = FrameAligner.Align(_reference, canonical, _options.Alignment);
+        int baseOffset = _referenceOffset;
         if (alignment.Outcome == AlignmentOutcome.Still)
         {
             return Result(StitchUpdateKind.NoMovement, 0, 0, 1, null);
+        }
+
+        if (alignment.Outcome == AlignmentOutcome.Failed && _initialized)
+        {
+            // Too far from the last frame: try the frames at the two ends of what has been captured.
+            foreach (var (edge, edgeOffset) in new[] { (_bottomFrame, _bottomOffset), (_topFrame, _topOffset) })
+            {
+                if (ReferenceEquals(edge, _reference))
+                {
+                    continue;
+                }
+
+                var retry = FrameAligner.Align(edge, canonical, _options.Alignment);
+                if (retry.Outcome == AlignmentOutcome.Still)
+                {
+                    _reference = canonical;
+                    _referenceOffset = edgeOffset;
+                    FramesAccepted++;
+                    return Result(StitchUpdateKind.NoNewContent, edgeOffset - baseOffset, 0, 1, null);
+                }
+
+                if (retry.Outcome == AlignmentOutcome.Moved)
+                {
+                    alignment = retry;
+                    baseOffset = edgeOffset;
+                    break;
+                }
+            }
         }
 
         if (alignment.Outcome == AlignmentOutcome.Failed)
@@ -172,7 +228,7 @@ public sealed class StitchSession
             Initialize(alignment.HeaderLines, alignment.FooterLines);
         }
 
-        int offset = _referenceOffset + alignment.Displacement;
+        int offset = baseOffset + alignment.Displacement;
         var (kind, added) = Integrate(canonical, offset, top, bottom, alignment.FooterLines);
         if (kind == StitchUpdateKind.LimitReached)
         {
@@ -181,6 +237,17 @@ public sealed class StitchSession
 
         _reference = canonical;
         _referenceOffset = offset;
+        if (offset <= _topOffset)
+        {
+            _topFrame = canonical;
+            _topOffset = offset;
+        }
+
+        if (offset >= _bottomOffset)
+        {
+            _bottomFrame = canonical;
+            _bottomOffset = offset;
+        }
         LastMovingLength = bottom - top;
         FramesAccepted++;
         if (_options.TrimUnstableEdges)

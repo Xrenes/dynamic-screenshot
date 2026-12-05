@@ -1,0 +1,42 @@
+﻿<!-- Windows installer for Dynamic Screenshot (WiX 5). Built by tools/package.ps1; installs per user, no admin needed. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Dynamic Screenshot"
+           Manufacturer="Dynamic Screenshot"
+           Version="$(Version)"
+           UpgradeCode="6C1E3B7A-4F52-4D8B-9A57-2E0B4C9D1F38"
+           Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Dynamic Screenshot is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon" SourceFile="$(AppIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Dynamic Screenshot" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="MainExe" Guid="A3D2F6C1-8B47-4E19-9C2A-5F7E1B0D6A42">
+        <File Id="DynamicScreenshotExe" Source="$(PublishDir)\DynamicScreenshot.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Dynamic Screenshot" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="E8B4C0D2-1A63-4F7E-B5D9-3C2A7F18E604">
+        <Shortcut Id="AppShortcut" Name="Dynamic Screenshot" Target="[INSTALLFOLDER]DynamicScreenshot.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Dynamic Screenshot" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
+

@@ -8,10 +8,9 @@ public readonly record struct BarSize(double Width, double Height);
 public sealed record ToolbarPlacement(RectD Tools, RectD Actions);
 
 /// <summary>
-/// Places the capture overlay's bars the way Lightshot does: the tool bar stands beside the area's right edge and
-/// the action bar lies under it, right-aligned, so the two meet at the bottom-right corner. Near a screen edge a bar
-/// moves to the other side (tools to the left, actions above), and when there is no room outside at all it moves
-/// inside the area. The bars always stay on screen and never cover each other.
+/// Places the capture overlay's bars: the tool bar always on the right of the area and the action bar always under
+/// it, right-aligned, so the two meet at the bottom-right corner (the live preview keeps the left side). When there is
+/// no room outside, a bar moves inside the area on its own side. The bars stay on screen and never cover each other.
 /// </summary>
 public static class OverlayToolbarLayout
 {
@@ -24,25 +23,17 @@ public static class OverlayToolbarLayout
 
     private static RectD PlaceActions(RectD area, BarSize size, RectD screen, double gap, double margin)
     {
+        // Always at the bottom: under the area, or inside along its bottom edge when there's no room under it.
         double below = area.Bottom + gap;
-        double above = area.Y - gap - size.Height;
-        double y = below + size.Height <= screen.Bottom - margin
-            ? below
-            : above >= screen.Y + margin
-                ? above
-                : area.Bottom - gap - size.Height; // no room outside: inside, along the bottom edge
+        double y = below + size.Height <= screen.Bottom - margin ? below : area.Bottom - gap - size.Height;
         return Clamp(new RectD(area.Right - size.Width, y, size.Width, size.Height), screen, margin);
     }
 
     private static RectD PlaceTools(RectD area, BarSize size, RectD screen, double gap, double margin, RectD actions)
     {
+        // Always on the right (the preview takes the left): beside the area, or inside along its right edge.
         double right = area.Right + gap;
-        double left = area.X - gap - size.Width;
-        double x = right + size.Width <= screen.Right - margin
-            ? right
-            : left >= screen.X + margin
-                ? left
-                : area.Right - gap - size.Width; // no room outside: inside, along the right edge
+        double x = right + size.Width <= screen.Right - margin ? right : area.Right - gap - size.Width;
         var bar = Clamp(new RectD(x, area.Bottom - size.Height, size.Width, size.Height), screen, margin);
         if (!bar.IntersectsWith(actions))
         {

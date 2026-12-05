@@ -33,6 +33,51 @@ public sealed class FrameAlignerTests
         Assert.Equal(-300, result.Displacement);
     }
 
+    [Theory]
+    [InlineData(40)]
+    [InlineData(120)]
+    [InlineData(-90)]
+    public void Align_FollowsBubbles_OverAFixedPatternedWallpaper(int distance)
+    {
+        // Chat apps (WhatsApp) keep a doodle wallpaper still while message bubbles scroll over it.
+        var previous = ChatFrame(scroll: 600);
+        var current = ChatFrame(scroll: 600 + distance);
+
+        var result = FrameAligner.Align(previous, current);
+
+        Assert.True(result.Outcome == AlignmentOutcome.Moved, $"{result.Outcome}: {result.Message} ({result.Confidence:0.00})");
+        Assert.Equal(distance, result.Displacement);
+    }
+
+    private static PixelBuffer ChatFrame(int scroll)
+    {
+        const int Width = 900;
+        const int Height = 600;
+        var random = new Random(7);
+        var wallpaper = new int[Width * Height];
+        for (int i = 0; i < wallpaper.Length; i++)
+        {
+            wallpaper[i] = unchecked((int)0xFF000000) | random.Next(0x1000000);
+        }
+
+        var frame = PixelBuffer.Wrap(Width, Height, wallpaper);
+        var patches = new List<(PixelBuffer, int, int)>();
+        for (int i = 0; i < 40; i++)
+        {
+            int top = (i * 90) - scroll; // a 70 px bubble every 90 px, alternating sides
+            int x = i % 2 == 0 ? 37 : 431;
+            int first = Math.Max(top, 0);
+            int last = Math.Min(top + 70, Height);
+            if (last > first)
+            {
+                var bubble = Page.Crop(new PixelRect(x, (i * 90) + (first - top), 413, last - first));
+                patches.Add((bubble, x, first));
+            }
+        }
+
+        return frame.WithPatches(patches);
+    }
+
     [Fact]
     public void Align_ReturnsStill_ForIdenticalFrames()
     {

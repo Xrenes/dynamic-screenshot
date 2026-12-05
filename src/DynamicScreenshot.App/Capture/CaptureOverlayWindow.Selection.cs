@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.Core.Capture;
+using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Stitching;
 
@@ -84,7 +85,7 @@ internal partial class CaptureOverlayWindow
             bar.MouseRightButtonUp += (_, e) => e.Handled = true;
         }
 
-        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard })
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, DirectionPanel, OutputCard })
         {
             bar.MouseWheel += (_, e) => e.Handled = true;
         }
@@ -97,11 +98,22 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
+        HideSizePreview(); // the size sample at the mouse makes way for the drawing
+        if (TryBeginTextGrab(e))
+        {
+            return;
+        }
+
         CloseOptions(); // a click anywhere else closes the option panel (the tool stays)
+        CloseOutputPanel();
         var position = e.GetPosition(this);
         var handle = _mode == OverlayMode.Selected ? HitHandle(position) : SelectionHandle.None;
         var action = OverlayInput.ForPress(InputState, SpotFor(handle));
         e.Handled = true;
+        if (IsLiveSuspended && action is not (PressAction.Draw or PressAction.FinishText))
+        {
+            return; // mid-capture the area stays put: only drawing works on it
+        }
         switch (action)
         {
             case PressAction.FinishText:
@@ -111,9 +123,6 @@ internal partial class CaptureOverlayWindow
                 return;
             case PressAction.Draw:
                 BeginGesture(e);
-                return;
-            case PressAction.MoveSelection when e.ClickCount == 2:
-                OpenInEditor(); // double-click inside the area, as in many capture tools
                 return;
         }
 
@@ -128,6 +137,7 @@ internal partial class CaptureOverlayWindow
             case PressAction.ResizeSelection:
                 _mode = OverlayMode.Resizing;
                 _activeHandle = handle;
+                UpdateLoupe(position); // the magnifier shows the grabbed corner or edge at once
                 break;
             default:
                 if (_mode == OverlayMode.Selected)
@@ -152,6 +162,11 @@ internal partial class CaptureOverlayWindow
 
     private void OnRootMouseMove(object sender, MouseEventArgs e)
     {
+        if (TryMoveTextGrab(e))
+        {
+            return;
+        }
+
         if (IsPressGesture(_mode) && e.LeftButton != MouseButtonState.Pressed)
         {
             CancelPointerGesture(); // the button was released without us hearing about it
@@ -159,6 +174,7 @@ internal partial class CaptureOverlayWindow
         }
 
         var position = e.GetPosition(this);
+        FollowWithSizePreview(position);
         switch (_mode)
         {
             case OverlayMode.Hover:
@@ -169,13 +185,14 @@ internal partial class CaptureOverlayWindow
                 UpdateDrawing(position);
                 break;
             case OverlayMode.Drawing:
-                UpdateDrawing(position);
+                UpdateDrawing(position); // no magnifier while a new area is drawn: only while adjusting one
                 break;
             case OverlayMode.Moving:
                 MoveSelection(position);
                 break;
             case OverlayMode.Resizing:
                 ResizeSelection(position);
+                UpdateLoupe(position);
                 break;
             case OverlayMode.Annotating:
                 _tool?.OnPointerMove(ImagePoint(e), e);
@@ -202,7 +219,13 @@ internal partial class CaptureOverlayWindow
 
     private void OnRootMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (TryEndTextGrab())
+        {
+            return;
+        }
+
         var mode = _mode;
+        HideLoupe();
         if (mode == OverlayMode.Annotating)
         {
             _mode = OverlayMode.Selected;
@@ -238,6 +261,7 @@ internal partial class CaptureOverlayWindow
     /// </summary>
     private void CancelPointerGesture()
     {
+        HideLoupe();
         var mode = _mode;
         if (!IsPressGesture(mode))
         {
@@ -333,13 +357,14 @@ internal partial class CaptureOverlayWindow
     }
 
     /// <summary>
-    /// Mouse wheel: with an area selected (or capturing), scrolls that way (Shift = sideways), even with a tool picked
-    /// (the tool pauses); Ctrl + wheel changes the tool's size. While hovering, switches between an inner panel and
-    /// its whole window.
+    /// Mouse wheel. With an area selected (scrolling locked) a turn sizes what you draw with: the tool, the text being
+    /// typed, or the mark picked with Select (see <see cref="ResizeWithWheel"/>). During a scrolling capture, a turn
+    /// outside the area scrolls the page one step (Shift = sideways); it never starts a capture by itself (the lock
+    /// does). While hovering, switches between an inner panel and its whole window.
     /// </summary>
     private void OnRootWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_mode is OverlayMode.Selected or OverlayMode.Live && e.Delta != 0)
+        if (_mode is OverlayMode.Selected or OverlayMode.Annotating or OverlayMode.Live && e.Delta != 0)
         {
             e.Handled = true;
             (int notch, _wheel) = _wheel.Add(e.Delta);
@@ -348,9 +373,14 @@ internal partial class CaptureOverlayWindow
                 return; // part of a notch (high-resolution wheel or touchpad): wait for the rest
             }
 
-            if (_mode == OverlayMode.Selected && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            if (_mode != OverlayMode.Live)
             {
-                ResizeActiveTool(notch);
+                ResizeWithWheel(notch, e.GetPosition(this));
+                if (_mode == OverlayMode.Annotating && _tool is { Kind: not EditorTool.Select } tool)
+                {
+                    tool.OnPointerMove(ImagePoint(e), e); // the mark being drawn takes the new size at once
+                }
+
                 return;
             }
 

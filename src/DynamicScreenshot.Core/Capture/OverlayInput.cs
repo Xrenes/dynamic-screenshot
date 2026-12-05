@@ -62,7 +62,7 @@ public readonly record struct OverlayInputState(OverlayPhase Phase, bool HasTool
 
 /// <summary>
 /// Who gets each input on the capture overlay. The Lightshot-style editing (select, resize, draw, Esc) and the
-/// dynamic scrolling capture (mouse wheel and arrow keys) share one screen; these rules keep them from colliding:
+/// dynamic scrolling capture (direction buttons, arrow keys, mouse wheel) share one screen; these rules keep them from colliding:
 /// typing text always wins, a drawing tool owns presses inside the area (its edges still resize it), and scrolling
 /// pauses the tools instead of competing with them.
 /// </summary>
@@ -108,7 +108,7 @@ public static class OverlayInput
         return state.Phase == OverlayPhase.Selected && state.HasTool ? EscapeAction.DropTool : EscapeAction.Close;
     }
 
-    /// <summary>Whether the mouse wheel or an arrow key starts the scrolling capture (a drawing tool pauses meanwhile).</summary>
+    /// <summary>Whether a direction button or arrow key starts the scrolling capture (a drawing tool pauses meanwhile).</summary>
     public static bool StartsScroll(OverlayInputState state) => state.Phase == OverlayPhase.Selected && !state.IsTyping;
 
     /// <summary>Whether single-letter tool shortcuts (P, A, T…) pick tools; while typing they are just letters.</summary>

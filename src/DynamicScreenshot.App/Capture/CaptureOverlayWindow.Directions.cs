@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using DynamicScreenshot.App.Interop;
@@ -8,23 +10,28 @@ using DynamicScreenshot.Core.Stitching;
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// Choosing the scrolling direction, with the mouse wheel or the arrow keys only. With an area selected, an arrow key
-/// or the mouse wheel (Shift + wheel or a tilt wheel for sideways) starts the scrolling capture that way. Until
-/// anything has been captured another direction simply starts over that way (the first choice couldn't scroll, or was
-/// a slip); after that the axis stays fixed. Holding an arrow key keeps scrolling.
+/// The scrolling capture's directions: the ↑ ↓ ← → buttons above the tool bar, and the arrow keys, which do the same.
+/// Pressing one gives the capture permission to follow scrolling that way. Nothing scrolls by itself: the page moves
+/// when you scroll it (the mouse wheel over the area goes straight to the app; a wheel turn elsewhere on the screen
+/// scrolls it one step), and holding a key does not repeat. The lit button follows the way the page last moved, and
+/// pressing it again stops: before anything was captured the area comes back as it was; after that the capture pauses
+/// with the tools ready, and a direction goes on while Done finishes. Until something has been captured another axis
+/// simply starts over that way; after that the axis stays fixed (the other axis's buttons dim).
 /// </summary>
 internal partial class CaptureOverlayWindow
 {
-    private const double HeldKeySpeed = 0.6; // pages per second while an arrow key is held
     private static readonly TimeSpan StatusHold = TimeSpan.FromSeconds(3);
 
-    private ScrollDirection? _keyDrive;
+    private ScrollDirection? _armedDirection;
     private DateTime _statusHeldUntil;
     private WheelNotches _wheel;
     private WheelNotches _tilt;
 
     /// <summary>The axis the scrolling capture is fixed to.</summary>
     internal StitchAxis CaptureAxis => _liveAxis;
+
+    /// <summary>Whether Scan is lit, i.e. scrolling is unlocked (for the UI tests).</summary>
+    internal bool IsScanLit => ScanButton.IsChecked == true;
 
     private static ScrollDirection DirectionForKey(Key key) => key switch
     {
@@ -34,16 +41,116 @@ internal partial class CaptureOverlayWindow
         _ => ScrollDirection.Right,
     };
 
-    private static bool IsArrow(Key key) => key is Key.Up or Key.Down or Key.Left or Key.Right;
-
-    /// <summary>Starts a scrolling capture of the selected area that way, beginning with one step.</summary>
-    private void StartTowards(ScrollDirection direction)
+    /// <summary>
+    /// Scan: unlocks scrolling (up and down; a Shift + wheel turn beside the area switches to sideways while nothing
+    /// has been captured). Pressed while scanning it stops, as Done does; while stopped it goes on.
+    /// </summary>
+    private void OnScanClick(object sender, RoutedEventArgs e)
     {
-        StartLive(direction);
-        if (_mode == OverlayMode.Live)
+        if (IsLiveSuspended)
         {
-            _engine?.RequestStep(direction);
+            ResumeLiveCapture(null);
         }
+        else if (_mode == OverlayMode.Live)
+        {
+            StopCapturing();
+        }
+        else if (_mode == OverlayMode.Selected && OverlayInput.StartsScroll(InputState))
+        {
+            StartLive(ScrollDirection.Down);
+        }
+
+        SyncDirectionButtons(); // the button toggled itself; show the real state
+        UpdateLiveButtons();
+        FocusOverlay(); // keys (Enter, Esc) keep working after a click
+    }
+
+    /// <summary>A direction button or an arrow key (each press once; a held key does not repeat).</summary>
+    private void ToggleDirection(ScrollDirection direction)
+    {
+        if (IsLiveSuspended)
+        {
+            // Paused with the tools out: a direction on the capture's axis goes on capturing.
+            if (direction.Axis() == _liveAxis)
+            {
+                ResumeLiveCapture(direction);
+            }
+            else
+            {
+                ShowLiveStatus(AxisHint());
+            }
+        }
+        else if (_mode == OverlayMode.Selected)
+        {
+            if (OverlayInput.StartsScroll(InputState))
+            {
+                StartLive(direction); // no step: the capture follows your own scrolling from here
+            }
+        }
+        else if (_mode == OverlayMode.Live)
+        {
+            if (_livePaused)
+            {
+                ResumeEngine(direction);
+            }
+            else if (direction == _armedDirection)
+            {
+                StopCapturing(); // the lit button again: stop
+            }
+            else if (direction.Axis() == _liveAxis)
+            {
+                _armedDirection = direction;
+                _liveDirection = direction;
+            }
+            else if (!TrySwitchAxis(direction))
+            {
+                ShowLiveStatus(AxisHint());
+            }
+        }
+
+        SyncDirectionButtons();
+        UpdateLiveButtons();
+    }
+
+    /// <summary>
+    /// Stops following the scrolling. With nothing captured yet the area comes back as it was; otherwise the capture
+    /// pauses on the view as it is now, with the tool that was in use picked up again for drawing.
+    /// </summary>
+    private void StopCapturing()
+    {
+        if (_engine?.HasScrolled != true)
+        {
+            ReturnToSelection();
+            return;
+        }
+
+        if (SuspendLiveForEditing())
+        {
+            ResumeTools();
+        }
+        else if (_engine is { } engine)
+        {
+            _livePaused = true; // couldn't freeze the view: at least stop following the scrolling
+            engine.SetPaused(true);
+        }
+
+        _armedDirection = null;
+    }
+
+    /// <summary>Goes on after a pause that couldn't freeze the view.</summary>
+    private void ResumeEngine(ScrollDirection direction)
+    {
+        if (direction.Axis() != _liveAxis)
+        {
+            ShowLiveStatus(AxisHint());
+            return;
+        }
+
+        _livePaused = false;
+        _engine?.SetPaused(false);
+        _armedDirection = direction;
+        _liveDirection = direction;
+        MarkLiveActivity();
     }
 
     /// <summary>
@@ -60,69 +167,40 @@ internal partial class CaptureOverlayWindow
         Log.Info($"Nothing captured yet; the scrolling capture now goes {direction}.");
         StopEngineQuietly();
         _mode = OverlayMode.Selected; // the paused tool stays paused: the capture goes on, only the other way
-        StartTowards(direction);
+        StartLive(direction);
         return true;
     }
 
-    /// <summary>An arrow key during the capture: one step per press, continuous while held.</summary>
+    /// <summary>An arrow key during the capture: the same as its button, once per press.</summary>
     private bool HandleLiveArrow(Key key, bool isRepeat)
     {
-        var direction = DirectionForKey(key);
-        if (direction.Axis() != _liveAxis)
+        if (!isRepeat)
         {
-            if (!TrySwitchAxis(direction))
-            {
-                ShowLiveStatus(AxisHint());
-            }
-
-            return true;
+            ToggleDirection(DirectionForKey(key));
         }
 
-        _liveDirection = direction;
-        if (isRepeat)
-        {
-            if (_keyDrive != direction)
-            {
-                _keyDrive = direction;
-                _engine?.SetDrive(direction, HeldKeySpeed);
-            }
-        }
-        else
-        {
-            _engine?.RequestStep(direction);
-        }
-
-        UpdateLiveButtons();
         return true;
     }
 
-    private void OnPreviewKeyUp(object sender, KeyEventArgs e)
+    /// <summary>Scan is lit while scrolling is unlocked.</summary>
+    private void SyncDirectionButtons()
     {
-        if (_keyDrive is { } direction && IsArrow(e.Key))
-        {
-            _keyDrive = null;
-            _engine?.SetDrive(direction, 0);
-            e.Handled = true;
-        }
+        bool scanning = _mode == OverlayMode.Live && !_livePaused;
+        ScanButton.IsChecked = scanning;
+        ScanButton.IsEnabled = _mode != OverlayMode.Finishing;
+        ScanIcon.Data = (System.Windows.Media.Geometry)FindResource(scanning ? "Icon.Unlock" : "Icon.Lock");
+        ScanText.Text = scanning ? "Unlocked" : "Locked";
+        ScanButton.ToolTip = scanning
+            ? "Scrolling is unlocked: scroll the page. Click (or Done) to lock it and edit"
+            : "Scrolling is locked: click to unlock it";
     }
 
     /// <summary>
-    /// Mouse wheel on the overlay. With an area selected it starts the capture in the wheel's direction (unless text
-    /// is being typed); during a capture (outside the area, where the app doesn't get the wheel itself) it scrolls one step.
+    /// Mouse wheel on the overlay. It never starts a capture by itself (a direction does). During a capture, a turn
+    /// outside the area (over it, the app gets the wheel itself) scrolls the page one step that way.
     /// </summary>
     private bool HandleWheel(ScrollDirection requested, bool plainWheel)
     {
-        if (_mode == OverlayMode.Selected)
-        {
-            if (!OverlayInput.StartsScroll(InputState))
-            {
-                return false;
-            }
-
-            StartTowards(requested);
-            return true;
-        }
-
         if (_mode != OverlayMode.Live)
         {
             return false;
@@ -130,22 +208,29 @@ internal partial class CaptureOverlayWindow
 
         if (requested.Axis() != _liveAxis)
         {
-            if (TrySwitchAxis(requested))
-            {
-                return true; // nothing captured yet: go that way instead
-            }
-
             if (!plainWheel)
             {
-                ShowLiveStatus(AxisHint());
+                if (TrySwitchAxis(requested))
+                {
+                    _engine?.RequestStep(requested); // nothing captured yet: Scan goes sideways from here
+                }
+                else
+                {
+                    ShowLiveStatus(AxisHint());
+                }
+
                 return true;
             }
 
             requested = requested == ScrollDirection.Down ? ScrollDirection.Right : ScrollDirection.Left; // the plain wheel moves a sideways capture
         }
 
+        _livePaused = false;
         _liveDirection = requested;
+        _armedDirection = requested; // the lit button follows the way you scroll
+        MarkLiveActivity();
         _engine?.RequestStep(requested);
+        SyncDirectionButtons();
         UpdateLiveButtons();
         return true;
     }
@@ -168,19 +253,9 @@ internal partial class CaptureOverlayWindow
         return IntPtr.Zero;
     }
 
-    /// <summary>Stops anything the keyboard is driving (before finishing or closing).</summary>
-    private void StopDirectInput()
-    {
-        if (_keyDrive is { } direction)
-        {
-            _keyDrive = null;
-            _engine?.SetDrive(direction, 0);
-        }
-    }
-
     private string AxisHint() => _liveAxis == StitchAxis.Vertical
-        ? "This capture scrolls up and down. For sideways, press Esc twice and start again with ← or →."
-        : "This capture scrolls sideways. For up and down, press Esc twice and start again with ↑ or ↓.";
+        ? "This capture scrolls up and down. For sideways, start again and Shift + wheel beside the area first."
+        : "This capture scrolls sideways. For up and down, start again and turn the wheel beside the area first.";
 
     /// <summary>Shows a message in the capture bar for a few seconds, ahead of the engine's own status.</summary>
     private void ShowLiveStatus(string message)

@@ -52,6 +52,11 @@ internal static partial class UiFlowTests
             check.Expect(
                 tools.X >= screen.X + 700 && actions.Y >= screen.Y + 500,
                 $"tools stand right of the area and actions lie under it, as in Lightshot (tools at {tools.X:0},{tools.Y:0}; actions at {actions.X:0},{actions.Y:0})");
+            var directions = overlay.DirectionPanel.PointToScreen(new Point(0, overlay.DirectionPanel.ActualHeight));
+            check.Expect(
+                overlay.DirectionPanel.IsVisible && directions.Y <= tools.Y + 1 && Math.Abs(directions.X - tools.X) < 40,
+                $"the ↑ ↓ ← → keys sit right above the tool bar (keys end at {directions.X:0},{directions.Y:0}; tools start at {tools.X:0},{tools.Y:0})");
+            check.Expect(!overlay.IsScanLit, "no direction is lit before a capture");
             check.Expect(!overlay.PreviewCard.IsVisible && !overlay.Hud.IsVisible, "no scrolling preview before scrolling starts");
             check.Expect(overlay.SizeText.Text == "400 × 300", $"size label shows 400 × 300 (shows '{overlay.SizeText.Text}')");
 
@@ -85,6 +90,37 @@ internal static partial class UiFlowTests
             await InputDriver.KeysAsync(InputDriver.Escape);
             check.Expect(overlay.ActiveTool is null && coordinator.IsActive, "the next Esc puts the tool down; the area stays");
 
+            if (overlay.ToolButton("Pen") is { } pen)
+            {
+                await InputDriver.PressAndHoldAsync(Center(pen), TimeSpan.FromMilliseconds(800));
+                check.Expect(
+                    overlay.ActiveTool == EditorTool.Pen && overlay.OptionsCard.IsVisible && pen.IsChecked == true,
+                    $"pressing and holding Pen picks it and opens all its options (tool {overlay.ActiveTool?.ToString() ?? "none"}, panel {(overlay.OptionsCard.IsVisible ? "open" : "closed")})");
+                await InputDriver.KeysAsync(InputDriver.Escape);
+                check.Expect(!overlay.OptionsCard.IsVisible && overlay.ActiveTool == EditorTool.Pen, "letting go kept the pen; Esc closes its panel");
+                await InputDriver.KeysAsync(InputDriver.Escape);
+            }
+
+            if (overlay.ToolButton("Arrow") is { } arrowAgain)
+            {
+                await InputDriver.DoubleClickAsync(Center(arrowAgain));
+                check.Expect(
+                    overlay.ActiveTool == EditorTool.Arrow && overlay.OptionsCard.IsVisible,
+                    $"double-clicking Arrow picks it and opens its options (tool {overlay.ActiveTool?.ToString() ?? "none"}, panel {(overlay.OptionsCard.IsVisible ? "open" : "closed")})");
+                await InputDriver.KeysAsync(InputDriver.Escape);
+                await InputDriver.KeysAsync(InputDriver.Escape);
+            }
+
+            check.Expect(overlay.ActiveTool is null && !overlay.OptionsCard.IsVisible, "Esc puts the tool down again");
+
+            await InputDriver.ClickAsync(Center(overlay.SaveButton));
+            check.Expect(overlay.OutputCard.IsVisible, "Save opens its options (format, size, quick save or save as)");
+            await InputDriver.KeysAsync(InputDriver.Escape);
+            await InputDriver.ClickAsync(Center(overlay.CopyButton));
+            check.Expect(overlay.OutputCard.IsVisible, "Copy opens its options (image, half size, text)");
+            await InputDriver.KeysAsync(InputDriver.Escape);
+            check.Expect(!overlay.OutputCard.IsVisible && coordinator.IsActive, "Esc closes the options and keeps the area");
+
             var before = overlay.SelectedArea;
             await InputDriver.DragAsync(new Point(screen.X + 600, screen.Y + 480), new Point(screen.X + 610, screen.Y + 470));
             check.Expect(
@@ -94,8 +130,8 @@ internal static partial class UiFlowTests
             await InputDriver.KeysAsync(InputDriver.Enter);
             await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
             check.Expect(
-                result is { Action: CaptureAction.Edit, Image.Width: 440, Image.Height: 340 } && result.Document.Annotations.Count == 1,
-                $"Enter hands the area and its arrow to the editor (got {result?.Action} {result?.Image.Width}×{result?.Image.Height}, {result?.Document.Annotations.Count} mark(s))");
+                result is { Action: CaptureAction.Save, Image.Width: 440, Image.Height: 340, SavePath: not null } && result.Document.Annotations.Count == 1,
+                $"Enter saves the area with its arrow straight away (got {result?.Action} {result?.Image.Width}×{result?.Image.Height}, {result?.Document.Annotations.Count} mark(s))");
             check.Expect(!Overlays().Any(o => o.IsVisible), "the overlay closes");
 
             result = null;
@@ -130,8 +166,9 @@ internal static partial class UiFlowTests
     }
 
     /// <summary>
-    /// A drawing tool pauses when an arrow key or the mouse wheel starts a scrolling capture, and comes back — with
-    /// what was drawn — when the capture stops before anything was captured. The live preview shows only while scrolling.
+    /// A drawing tool pauses (still lit) when a direction starts a scrolling capture, what was drawn stays on screen,
+    /// and both come back when the lit direction (or Esc) stops a capture that captured nothing. The mouse wheel alone
+    /// starts nothing. The live preview shows only while capturing.
     /// </summary>
     public static async Task<(bool Passed, string Details)> OverlayToolsPauseAsync(string folder)
     {
@@ -162,18 +199,27 @@ internal static partial class UiFlowTests
 
             await InputDriver.KeysAsync(InputDriver.Down);
             await ExpectPausedAsync(overlay, check, "↓");
-            await InputDriver.KeysAsync(InputDriver.Escape);
-            await ExpectResumedAsync(overlay, check, "↓");
+            await InputDriver.KeysAsync(InputDriver.Down);
+            await ExpectResumedAsync(overlay, check, "↓ pressed again");
 
             await InputDriver.WheelAsync(new Point(screen.X + 500, screen.Y + 350), -InputDriver.Notch);
-            await ExpectPausedAsync(overlay, check, "the mouse wheel");
+            await Task.Delay(700);
+            check.Expect(!overlay.IsCapturingLive, "the mouse wheel alone doesn't start a capture");
+
+            await InputDriver.ClickAsync(Center(overlay.ScanButton));
+            await ExpectPausedAsync(overlay, check, "the ↓ button");
+            await InputDriver.ClickAsync(Center(overlay.ScanButton));
+            await ExpectResumedAsync(overlay, check, "the ↓ button pressed again");
+
+            await InputDriver.KeysAsync(InputDriver.Down);
+            await ExpectPausedAsync(overlay, check, "↓ once more");
             await InputDriver.KeysAsync(InputDriver.Escape);
-            await ExpectResumedAsync(overlay, check, "the mouse wheel");
+            await ExpectResumedAsync(overlay, check, "Esc");
 
             await InputDriver.KeysAsync(InputDriver.Escape);
             await InputDriver.KeysAsync(InputDriver.Escape);
             check.Expect(await WaitUntil(() => !coordinator.IsActive, TimeSpan.FromSeconds(2)), "two more Esc presses put the pen down and close the overlay");
-            return check.Result("↓ and the mouse wheel start a scrolling capture with the pen picked; the pen pauses, the preview shows, and both come back as they were when the capture stops.");
+            return check.Result("↓ and its button start a scrolling capture with the pen picked; the pen pauses but stays lit, the drawing stays on screen, the preview shows, and pressing the lit direction again (or Esc) brings everything back. The wheel alone starts nothing.");
         }
         finally
         {
@@ -189,18 +235,25 @@ internal static partial class UiFlowTests
     private static async Task ExpectPausedAsync(CaptureOverlayWindow overlay, Checklist check, string input)
     {
         check.Expect(await WaitUntil(() => overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), $"{input} starts the scrolling capture even with the pen picked");
-        check.Expect(overlay.PausedTool == EditorTool.Pen && overlay.ActiveTool is null && !overlay.ToolPanel.IsVisible, $"{input}: the pen pauses and the tool bar steps aside");
-        check.Expect(await WaitUntil(() => overlay.PreviewCard.IsVisible, TimeSpan.FromSeconds(3)), $"{input}: the live preview appears once scrolling starts");
-        await Task.Delay(1500); // the backdrop can't scroll, so nothing gets captured
+        check.Expect(overlay.PausedTool == EditorTool.Pen && overlay.ActiveTool is null, $"{input}: the pen pauses");
+        check.Expect(overlay.IsScanLit && overlay.DirectionPanel.IsVisible, $"{input}: the lock shows unlocked");
+        check.Expect(await WaitUntil(() => overlay.PreviewCard.IsVisible, TimeSpan.FromSeconds(3)), $"{input}: the live preview appears once the capture starts");
+        var preview = new Rect(Canvas.GetLeft(overlay.PreviewCard), Canvas.GetTop(overlay.PreviewCard), overlay.PreviewCard.Width, overlay.PreviewCard.Height);
+        check.Expect(!preview.IntersectsWith(AreaInWindowUnits(overlay)), $"{input}: the live preview stays outside the area when there's room (preview {preview})");
+        await Task.Delay(1200);
+        check.Expect(!overlay.ToolPanel.IsVisible && !overlay.ActionPanel.IsVisible, $"{input}: while unlocked nothing can be edited: the tool and action bars stay away");
+        check.Expect(await WaitUntil(() => overlay.LiveMarksShown, TimeSpan.FromSeconds(3)), $"{input}: the drawing stays on screen over the live page");
+        await Task.Delay(700); // the backdrop can't scroll, so nothing gets captured
     }
 
     private static async Task ExpectResumedAsync(CaptureOverlayWindow overlay, Checklist check, string input)
     {
-        check.Expect(await WaitUntil(() => !overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), $"{input}: Esc stops a capture that captured nothing");
+        check.Expect(await WaitUntil(() => !overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), $"{input}: stops a capture that captured nothing");
         check.Expect(
             overlay.ActiveTool == EditorTool.Pen && overlay.PausedTool is null && overlay.ToolPanel.IsVisible,
-            $"{input}: the pen comes back after scrolling (tool {overlay.ActiveTool?.ToString() ?? "none"})");
+            $"{input}: the pen comes back (tool {overlay.ActiveTool?.ToString() ?? "none"})");
         check.Expect(overlay.MarkCount == 1 && !overlay.PreviewCard.IsVisible, $"{input}: the drawing is still there and the preview is gone again");
+        check.Expect(!overlay.IsScanLit && !overlay.LiveMarksShown, $"{input}: no direction lit, and the overlay shows the drawing itself again");
     }
 
     /// <summary>Opens the overlay and drags out a 400 × 300 area on the test backdrop.</summary>
@@ -220,11 +273,11 @@ internal static partial class UiFlowTests
     }
 
     /// <summary>
-    /// Holds ↓ in a running scrolling capture until it reports the end of the page (or the time runs out). The status
-    /// is watched as it changes (a later ↓ step replaces "Reached the end" within moments), and keys are only sent
-    /// while the capture is running and the overlay really is the foreground window, so none can reach another app.
+    /// Turns the wheel beside the page in a running scrolling capture (each turn scrolls it one step) until the capture
+    /// reports the end of the page, or the time runs out. The status is watched as it changes. Turns are only sent
+    /// while the capture runs and the overlay is under the mouse there, so none can reach another app.
     /// </summary>
-    private static async Task<bool> ScrollToEndAsync(CaptureOverlayWindow overlay, TimeSpan timeout)
+    private static async Task<bool> ScrollToEndAsync(CaptureOverlayWindow overlay, PixelRect area, TimeSpan timeout)
     {
         bool reached = false;
         var status = DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
@@ -233,17 +286,19 @@ internal static partial class UiFlowTests
         try
         {
             OnStatus(null, EventArgs.Empty);
+            var outside = OutsidePoint(overlay, area);
             var deadline = DateTime.UtcNow + timeout;
             while (!reached && DateTime.UtcNow < deadline && overlay.IsCapturingLive)
             {
-                if (!HasForeground(overlay))
+                var under = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = (int)outside.X, Y = (int)outside.Y });
+                if (under != new WindowInteropHelper(overlay).Handle)
                 {
-                    Log.Warn($"Scroll test: the overlay lost the foreground to {WindowLocator.GetClassName(NativeMethods.GetForegroundWindow())}; no more keys are sent.");
+                    Log.Warn($"Scroll test: {WindowLocator.GetClassName(under)} is under the mouse instead of the overlay; no more wheel turns are sent.");
                     break;
                 }
 
-                await InputDriver.HoldKeyAsync(InputDriver.Down, TimeSpan.FromSeconds(1.5));
-                await WaitUntil(() => reached, TimeSpan.FromSeconds(1));
+                await InputDriver.WheelAsync(outside, -InputDriver.Notch);
+                await WaitUntil(() => reached, TimeSpan.FromMilliseconds(150));
             }
 
             return reached;

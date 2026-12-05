@@ -45,6 +45,7 @@ public static class SettingsSerializer
             TextFont = normalized.TextFont,
             TextSize = normalized.TextSize,
             TextStyle = normalized.TextStyle.ToString(),
+            ShareTargets = normalized.ShareTargets,
         };
         return JsonSerializer.Serialize(document, Options);
     }
@@ -97,6 +98,7 @@ public static class SettingsSerializer
             TextFont = document.TextFont ?? defaults.TextFont,
             TextSize = document.TextSize ?? defaults.TextSize,
             TextStyle = ParseEnum(document.TextStyle, defaults.TextStyle),
+            ShareTargets = document.ShareTargets ?? defaults.ShareTargets,
         }.Normalize();
         return true;
     }
@@ -140,6 +142,8 @@ public static class SettingsSerializer
         public bool? ShowEditorInTaskbar { get; set; }
 
         public string?[]? HiddenTools { get; set; }
+
+        public string? ShareTargets { get; set; }
 
         public string? AnnotationColor { get; set; }
 

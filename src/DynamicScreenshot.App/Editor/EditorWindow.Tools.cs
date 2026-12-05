@@ -53,9 +53,21 @@ internal partial class EditorWindow
     private void HookCanvasEvents()
     {
         Surface.MouseLeftButtonDown += OnSurfaceMouseDown;
-        Surface.MouseMove += (_, e) => _tool.OnPointerMove(ImagePoint(e), e);
+        Surface.MouseMove += (_, e) =>
+        {
+            if (!TryMoveTextGrab(e))
+            {
+                _tool.OnPointerMove(ImagePoint(e), e);
+            }
+        };
         Surface.MouseLeftButtonUp += (_, e) =>
         {
+            if (TryEndTextGrab())
+            {
+                e.Handled = true;
+                return;
+            }
+
             Surface.ReleaseMouseCapture();
             _tool.OnPointerUp(ImagePoint(e), e);
             e.Handled = true;
@@ -65,6 +77,11 @@ internal partial class EditorWindow
 
     private void OnSurfaceMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (TryBeginTextGrab(e))
+        {
+            return;
+        }
+
         if (_textEditor is not null)
         {
             CommitTextEditing();
@@ -109,6 +126,11 @@ internal partial class EditorWindow
 
     private void ActivateTool(EditorTool kind, bool showFlyout)
     {
+        if (_textGrab)
+        {
+            SetTextGrab(false); // picking a drawing tool turns Grab text off
+        }
+
         CommitTextEditing();
         if (_tool.Kind != kind)
         {

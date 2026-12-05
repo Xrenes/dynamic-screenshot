@@ -21,8 +21,16 @@ internal partial class CaptureOverlayWindow
     private const double ActionBarAllowance = 70; // the action bar plus its gap, kept free under the tool bar
     private const double MinToolColumn = 160;
     private const double PreviewWidth = 220;
+    private const double MinPreviewWidth = 130; // narrower than this outside the area, it goes inside instead
+    private const double PreviewGap = 16;
     private const double InsetPreviewWidth = 170;
+    private const double DirectionGap = 6; // between the direction keys and the tool bar under them
     private static readonly Size Unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+
+    private Size _toolBarSize;
+    private Size _actionBarSize;
+    private Rect _directionBarRect;
+    private Rect _toolBarRect;
 
     private readonly List<Border> _handles = [];
 
@@ -58,24 +66,41 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
+        if (_mode is not (OverlayMode.Selected or OverlayMode.Annotating))
+        {
+            HideSizePreview(); // the wheel's size preview belongs to drawing
+        }
+
         bool live = _mode is OverlayMode.Live or OverlayMode.Finishing;
         bool adjusting = _mode is OverlayMode.Selected or OverlayMode.Moving or OverlayMode.Resizing or OverlayMode.Annotating;
         bool hasSelection = !_selection.IsEmpty && (adjusting || live || _mode == OverlayMode.Drawing);
         bool bars = hasSelection && _mode is OverlayMode.Selected or OverlayMode.Annotating; // hidden while dragging the area
+        bool suspended = IsLiveSuspended; // drawing in the middle of a scrolling capture
+        bool showHud = live || suspended;
+        bool liveTools = false; // nothing can be changed while scrolling: the tools come back once it stops
+        bool directions = bars || (hasSelection && _mode == OverlayMode.Live); // Scan is always there
+        _liveToolsShown = liveTools;
 
         LayoutHint();
         SelectionFrame.Visibility = Show(hasSelection);
-        SizeLabel.Visibility = Show(hasSelection && !live);
-        HandleLayer.Visibility = Show(adjusting);
-        ToolPanel.Visibility = Show(bars);
-        ActionPanel.Visibility = Show(bars);
+        SizeLabel.Visibility = Show(hasSelection && !showHud);
+        HandleLayer.Visibility = Show(adjusting && !suspended); // the area can't be moved or resized mid-capture
+        ToolPanel.Visibility = Show(bars || liveTools);
+        ActionPanel.Visibility = Show(bars); // stopped mid-capture, save and copy take the whole long screenshot
+        DirectionPanel.Visibility = Show(directions);
         if (!bars)
         {
             CloseOptions();
+            CloseOutputPanel();
         }
 
-        Hud.Visibility = Show(live);
-        PreviewCard.Visibility = Show(live); // the preview appears only once scrolling has started
+        FinishButton.Visibility = Show(_mode is OverlayMode.Live or OverlayMode.Finishing); // Done stops scrolling
+        Hud.Visibility = Show(showHud);
+
+        // The preview appears only once scrolling has started, and is gone as soon as the screenshot is saved,
+        // copied or shared (while it is being put together, only the capture bar's progress shows).
+        bool preview = showHud && _mode != OverlayMode.Finishing;
+        PreviewCard.Visibility = Show(preview);
         AnnotationLayer.Clip = hasSelection
             ? new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height))
             : Geometry.Empty;
@@ -91,22 +116,51 @@ internal partial class CaptureOverlayWindow
         PlaceRect(SelectionFrame, new Rect(area.X - 1.5, area.Y - 1.5, area.Width + 3, area.Height + 3));
         LayoutHandles(area);
         LayoutSizeLabel(area);
-        if (bars)
+        if (directions)
         {
             LayoutBars(area, bounds);
         }
 
-        if (live)
+        if (showHud)
         {
             LayoutHud(area, bounds);
+        }
+
+        if (preview)
+        {
             LayoutPreview(area, bounds);
+        }
+
+        if (live)
+        {
+            // Bars that float over the area stay clickable: the live hole leaves them out.
+            if (directions)
+            {
+                KeepInsideChrome(_directionBarRect, area);
+            }
+
+            if (liveTools)
+            {
+                KeepInsideChrome(_toolBarRect, area);
+            }
+
             ApplyLiveRegionIfChanged();
+        }
+    }
+
+    private void KeepInsideChrome(Rect bar, Rect area)
+    {
+        if (bar.IntersectsWith(area))
+        {
+            _insideChrome.Add(bar);
         }
     }
 
     private void LayoutHint()
     {
-        HintPill.Visibility = Show(_mode is OverlayMode.Hover or OverlayMode.PendingClick or OverlayMode.Selected);
+        // No standing instructions (they live in the app's menu); only short notes such as a new pen size.
+        HintPill.Visibility = Show(_hintOverride is not null && DateTime.UtcNow < _hintUntil
+            && _mode is OverlayMode.Hover or OverlayMode.PendingClick or OverlayMode.Selected or OverlayMode.Annotating);
         if (HintPill.Visibility != Visibility.Visible)
         {
             return;
@@ -130,8 +184,8 @@ internal partial class CaptureOverlayWindow
         if (_mode == OverlayMode.Selected)
         {
             return _toolInfo is { } tool
-                ? $"{tool.Name}: draw inside the area  ·  Ctrl + wheel: size  ·  Esc puts the tool down  ·  Wheel or ↓ ↑ ← → scroll-capture"
-                : "Pick a tool to draw  ·  Mouse wheel or ↓ ↑ ← → for a scrolling capture  ·  Enter: editor  ·  Ctrl + C: copy  ·  Ctrl + S: save  ·  Esc: close";
+                ? $"{tool.Name}: draw inside the area  ·  Wheel: size  ·  Esc puts the tool down"
+                : "Pick a tool to draw  ·  The lock above the tools unlocks scrolling  ·  Enter: save  ·  Ctrl + C: copy  ·  Esc: close";
         }
 
         return _candidates.Count > 1
@@ -178,26 +232,91 @@ internal partial class CaptureOverlayWindow
         PlaceAt(SizeLabel, Math.Max(4, area.X), top);
     }
 
-    /// <summary>The tool bar beside the area and the action bar under it, as Lightshot places them.</summary>
+    /// <summary>
+    /// The direction keys with the tool bar under them, beside the area, and the action bar under the area, as
+    /// Lightshot places its bars. The pair is placed as one block, sized as when all of it shows, so nothing moves when
+    /// the tool bar steps aside during a scrolling capture.
+    /// </summary>
     private void LayoutBars(Rect area, Rect bounds)
     {
-        // On a short screen the tool bar wraps into a second column instead of running off the screen.
-        ToolStrip.MaxHeight = Math.Max(MinToolColumn, bounds.Height - (2 * EdgeMargin) - ActionBarAllowance);
-        ToolPanel.Measure(Unbounded);
-        ActionPanel.Measure(Unbounded);
+        DirectionPanel.Measure(Unbounded);
+        var directionSize = DirectionPanel.DesiredSize;
+
+        // The tool bar is two columns side by side (more only if even half doesn't fit the screen).
+        double available = Math.Max(MinToolColumn, bounds.Height - (2 * EdgeMargin) - ActionBarAllowance - directionSize.Height - DirectionGap);
+        ToolStrip.MaxHeight = Math.Min(TwoColumnHeight(), available);
+        var toolSize = MeasureBar(ToolPanel, ref _toolBarSize);
+        var actionSize = MeasureBar(ActionPanel, ref _actionBarSize);
+        double sideWidth = Math.Max(toolSize.Width, directionSize.Width);
+        double sideHeight = directionSize.Height + DirectionGap + toolSize.Height;
         var placement = OverlayToolbarLayout.Place(
             new RectD(area.X, area.Y, area.Width, area.Height),
-            new BarSize(ToolPanel.DesiredSize.Width, ToolPanel.DesiredSize.Height),
-            new BarSize(ActionPanel.DesiredSize.Width, ActionPanel.DesiredSize.Height),
+            new BarSize(sideWidth, sideHeight),
+            new BarSize(actionSize.Width, actionSize.Height),
             new RectD(0, 0, bounds.Width, bounds.Height),
             BarGap,
             EdgeMargin);
-        PlaceAt(ToolPanel, placement.Tools.X, placement.Tools.Y);
+
+        var side = placement.Tools;
+        _directionBarRect = new Rect(side.X + ((sideWidth - directionSize.Width) / 2), side.Y, directionSize.Width, directionSize.Height);
+        _toolBarRect = new Rect(side.X + ((sideWidth - toolSize.Width) / 2), side.Y + directionSize.Height + DirectionGap, toolSize.Width, toolSize.Height);
+        PlaceAt(DirectionPanel, _directionBarRect.X, _directionBarRect.Y);
+        PlaceAt(ToolPanel, _toolBarRect.X, _toolBarRect.Y);
         PlaceAt(ActionPanel, placement.Actions.X, placement.Actions.Y);
         if (OptionsCard.Visibility == Visibility.Visible)
         {
-            LayoutOptionsCard(new Rect(placement.Tools.X, placement.Tools.Y, placement.Tools.Width, placement.Tools.Height), bounds);
+            LayoutOptionsCard(_toolBarRect, bounds);
         }
+
+        if (OutputCard.Visibility == Visibility.Visible)
+        {
+            LayoutOutputCard(new Rect(placement.Actions.X, placement.Actions.Y, actionSize.Width, actionSize.Height), bounds);
+        }
+    }
+
+    /// <summary>The save or copy options open above the action bar (below it when there's no room), right-aligned.</summary>
+    private void LayoutOutputCard(Rect actions, Rect bounds)
+    {
+        OutputCard.Measure(Unbounded);
+        var size = OutputCard.DesiredSize;
+        double y = actions.Y - BarGap - size.Height >= EdgeMargin ? actions.Y - BarGap - size.Height : actions.Bottom + BarGap;
+        y = Math.Clamp(y, EdgeMargin, Math.Max(EdgeMargin, bounds.Height - size.Height - EdgeMargin));
+        double x = Math.Clamp(actions.Right - size.Width, EdgeMargin, Math.Max(EdgeMargin, bounds.Width - size.Width - EdgeMargin));
+        PlaceAt(OutputCard, x, y);
+    }
+
+    /// <summary>A bar's size; while it is hidden, the size it had when last shown (so the layout doesn't shift).</summary>
+    private static Size MeasureBar(FrameworkElement bar, ref Size lastShown)
+    {
+        if (bar.Visibility == Visibility.Visible)
+        {
+            bar.Measure(Unbounded);
+            lastShown = bar.DesiredSize;
+        }
+
+        return lastShown;
+    }
+
+    /// <summary>The column height that splits the tool buttons into two columns as evenly as possible.</summary>
+    private double TwoColumnHeight()
+    {
+        var heights = new List<double>();
+        foreach (UIElement child in ToolStrip.Children)
+        {
+            child.Measure(Unbounded);
+            heights.Add(child.DesiredSize.Height);
+        }
+
+        double total = heights.Sum();
+        double best = total;
+        double prefix = 0;
+        foreach (double height in heights)
+        {
+            prefix += height;
+            best = Math.Min(best, Math.Max(prefix, total - prefix));
+        }
+
+        return best + 0.5; // rounding slack so the first column isn't cut one button short
     }
 
     /// <summary>The option panel opens beside the tool bar, level with the button that opened it.</summary>
@@ -216,75 +335,57 @@ internal partial class CaptureOverlayWindow
         PlaceAt(OptionsCard, x, y);
     }
 
-    /// <summary>The scrolling bar sits under the area (or above it, or inside it when there is no room).</summary>
+    /// <summary>
+    /// The capture bar sits above the area (the action bar has the bottom, the tools the right, the preview the left),
+    /// or inside along its top edge when there's no room above.
+    /// </summary>
     private void LayoutHud(Rect area, Rect bounds)
     {
         Hud.Measure(Unbounded);
         var size = Hud.DesiredSize;
         double x = Math.Clamp(area.X + (area.Width / 2) - (size.Width / 2), EdgeMargin, Math.Max(EdgeMargin, bounds.Width - size.Width - EdgeMargin));
-        double below = area.Bottom + HudGap;
         double above = area.Y - HudGap - size.Height;
-
         Rect rect;
-        if (below + size.Height <= bounds.Height - EdgeMargin)
-        {
-            rect = new Rect(x, below, size.Width, size.Height);
-        }
-        else if (above >= EdgeMargin)
+        if (above >= EdgeMargin)
         {
             rect = new Rect(x, above, size.Width, size.Height);
         }
         else
         {
-            // No room outside: float inside the bottom of the selection (kept visible over live content).
-            rect = new Rect(x, area.Bottom - HudGap - size.Height, size.Width, size.Height);
-            _insideChrome.Add(rect);
+            rect = new Rect(x, Math.Max(EdgeMargin, area.Y + HudGap), size.Width, size.Height);
+            _insideChrome.Add(rect); // kept visible over the live page
         }
 
         PlaceAt(Hud, rect.X, rect.Y);
     }
 
+    /// <summary>
+    /// The live preview stays outside the area whenever there is room: on its left (narrower if need be), otherwise
+    /// beyond the tool bar on its right. Only when neither side has room does it go inside, along the area's left edge.
+    /// </summary>
     private void LayoutPreview(Rect area, Rect bounds)
     {
+        double height = Math.Min(Math.Max(area.Height, 240), Math.Min(560, bounds.Height - (2 * EdgeMargin)));
+        double top = Math.Clamp(area.Y, EdgeMargin, Math.Max(EdgeMargin, bounds.Height - height - EdgeMargin));
+        double leftRoom = area.X - PreviewGap - EdgeMargin;
+        double rightStart = Math.Max(area.Right, Math.Max(_directionBarRect.Right, _toolBarRect.Right)) + PreviewGap;
+        double rightRoom = bounds.Width - EdgeMargin - rightStart;
         Rect rect;
-        if (_liveAxis == StitchAxis.Vertical)
+        if (leftRoom >= MinPreviewWidth)
         {
-            double right = bounds.Width - area.Right - (2 * EdgeMargin) - 8;
-            double left = area.X - (2 * EdgeMargin) - 8;
-            double height = Math.Min(Math.Max(area.Height, 240), Math.Min(560, bounds.Height - (2 * EdgeMargin)));
-            double top = Math.Clamp(area.Y, EdgeMargin, Math.Max(EdgeMargin, bounds.Height - height - EdgeMargin));
-            if (Math.Max(right, left) >= PreviewWidth)
-            {
-                double x = right >= left ? area.Right + 16 : area.X - 16 - PreviewWidth;
-                rect = new Rect(x, top, PreviewWidth, height);
-            }
-            else
-            {
-                height = Math.Min(area.Height * 0.55, 380);
-                rect = new Rect(area.Right - 12 - InsetPreviewWidth, area.Y + 12, InsetPreviewWidth, height);
-                _insideChrome.Add(rect);
-            }
+            double width = Math.Min(PreviewWidth, leftRoom);
+            rect = new Rect(area.X - PreviewGap - width, top, width, height);
+        }
+        else if (rightRoom >= MinPreviewWidth)
+        {
+            rect = new Rect(rightStart, top, Math.Min(PreviewWidth, rightRoom), height);
         }
         else
         {
-            double below = bounds.Height - area.Bottom - (2 * EdgeMargin) - 60;
-            double above = area.Y - (2 * EdgeMargin);
-            double width = Math.Min(Math.Max(area.Width, 320), bounds.Width - (2 * EdgeMargin));
-            double left = Math.Clamp(area.X, EdgeMargin, Math.Max(EdgeMargin, bounds.Width - width - EdgeMargin));
-            const double PreviewHeight = 150;
-            if (above >= PreviewHeight)
-            {
-                rect = new Rect(left, area.Y - 16 - PreviewHeight, width, PreviewHeight);
-            }
-            else if (below >= PreviewHeight)
-            {
-                rect = new Rect(left, area.Bottom + 70, width, PreviewHeight);
-            }
-            else
-            {
-                rect = new Rect(area.X + 12, area.Y + 12, Math.Min(area.Width - 24, 420), 120);
-                _insideChrome.Add(rect);
-            }
+            double width = Math.Min(InsetPreviewWidth, Math.Max(80, area.Width * 0.3));
+            double insideHeight = Math.Min(area.Height * 0.55, 380);
+            rect = new Rect(area.X + 12, area.Y + 12, width, Math.Max(60, insideHeight));
+            _insideChrome.Add(rect);
         }
 
         PreviewCard.Width = rect.Width;

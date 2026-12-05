@@ -19,9 +19,11 @@ public sealed record FramePlacement(StitchAxis Axis, int FrameLength, int Header
     /// </summary>
     public (int Dx, int Dy) OffsetAt(double along)
     {
-        int shift = HeaderLines > 0 && along < HeaderLines
+        // Only points inside the sticky strips belong to them; a mark that scrolled out past the frame's edge (drawn
+        // further up or down the page) is content.
+        int shift = HeaderLines > 0 && along >= 0 && along < HeaderLines
             ? 0
-            : FooterLines > 0 && along >= FrameLength - FooterLines
+            : FooterLines > 0 && along >= FrameLength - FooterLines && along < FrameLength
                 ? FooterShift
                 : BodyShift;
         return Axis == StitchAxis.Vertical ? (CrossShift, shift) : (shift, CrossShift);

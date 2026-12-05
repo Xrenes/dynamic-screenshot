@@ -57,6 +57,8 @@ internal partial class CaptureOverlayWindow : Window
         }
 
         DimRect.Opacity = settings.DimOpacity;
+        Veil.Visibility = Visibility.Collapsed; // no blur or dimming around the area: the screen stays as it is
+        InitializeOutputOptions();
 
         CreateHandles();
         InitializeDrawing(snapshot);
@@ -68,16 +70,11 @@ internal partial class CaptureOverlayWindow : Window
             LayoutChrome();
         };
         PreviewKeyDown += OnPreviewKeyDown;
-        PreviewKeyUp += OnPreviewKeyUp;
-        Deactivated += (_, _) =>
-        {
-            StopDirectInput(); // a held arrow key must not outlive the focus
-            CancelPointerGesture(); // nor a press whose release will never arrive here
-        };
+        Deactivated += (_, _) => CancelPointerGesture(); // a press whose release will never arrive here
         Closed += (_, _) =>
         {
             _closed = true;
-            StopDirectInput();
+            CloseLiveMarks();
             DisposeEngine();
         };
     }
@@ -123,6 +120,7 @@ internal partial class CaptureOverlayWindow : Window
 
     internal void CloseOverlay()
     {
+        CloseLiveMarks();
         DisposeEngine();
         if (_hwnd != IntPtr.Zero)
         {
@@ -224,9 +222,16 @@ internal partial class CaptureOverlayWindow : Window
 
     private bool HandleEscape()
     {
-        if (OptionsCard.IsVisible)
+        if (OptionsCard.IsVisible || OutputCard.IsVisible)
         {
             CloseOptions(); // first Esc closes the open option panel, as a menu would
+            CloseOutputPanel();
+            return true;
+        }
+
+        if (_textGrab)
+        {
+            SetTextGrab(false); // Esc turns Grab text off before it closes anything
             return true;
         }
 
@@ -238,6 +243,9 @@ internal partial class CaptureOverlayWindow : Window
             case EscapeAction.DropTool:
                 DropTool();
                 break;
+            case var _ when IsLiveSuspended:
+                ResumeLiveCapture(null); // Esc with no tool while drawing mid-capture: back to scrolling
+                break;
             default:
                 _coordinator.Cancel();
                 break;
@@ -248,6 +256,15 @@ internal partial class CaptureOverlayWindow : Window
 
     private bool HandleSelectionKey(KeyEventArgs e, Key key)
     {
+        if (key == Key.Enter && _mode is OverlayMode.Hover or OverlayMode.PendingClick && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            // Nothing selected yet: Enter saves the full screen (this display) straight away.
+            _selection = MonitorArea;
+            _mode = OverlayMode.Selected;
+            QuickSave();
+            return true;
+        }
+
         if (_mode != OverlayMode.Selected)
         {
             return false;
@@ -262,10 +279,14 @@ internal partial class CaptureOverlayWindow : Window
         switch (key)
         {
             case Key.Enter:
-                OpenInEditor();
+                QuickSave(); // straight to the screenshots folder (the long screenshot when stopped mid-capture)
                 return true;
-            case Key.Left or Key.Right or Key.Up or Key.Down when OverlayInput.StartsScroll(InputState):
-                StartTowards(DirectionForKey(key)); // the arrow picks the scrolling direction
+            case Key.Left or Key.Right or Key.Up or Key.Down:
+                if (!e.IsRepeat)
+                {
+                    ToggleDirection(DirectionForKey(key)); // the same as the direction buttons; holding doesn't repeat
+                }
+
                 return true;
             case Key.Delete or Key.Back:
                 return _tool?.OnKeyDown(e) == true; // removes the mark picked with Select
@@ -292,7 +313,7 @@ internal partial class CaptureOverlayWindow : Window
                 CopyToClipboard();
                 return true;
             case Key.S:
-                SaveAs();
+                ToggleOutputPanel("save"); // the save options; Quick save or Save as… from there
                 return true;
             case Key.P:
                 Print();
@@ -306,7 +327,7 @@ internal partial class CaptureOverlayWindow : Window
             case Key.Y:
                 Redo();
                 return true;
-            case Key.Left or Key.Right or Key.Up or Key.Down:
+            case Key.Left or Key.Right or Key.Up or Key.Down when !IsLiveSuspended:
                 NudgeSelection(key, shift ? 10 : 1);
                 return true;
             default:

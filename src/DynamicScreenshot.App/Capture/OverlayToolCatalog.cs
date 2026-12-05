@@ -32,7 +32,6 @@ internal static class OverlayToolCatalog
         new(EditorTool.Shape, ShapeChoice.Ellipse, "Ellipse", "Ellipse — hold Shift for a circle", Key.O, "Icon.Ellipse", 1),
         new(EditorTool.Step, null, "Steps", "Numbered steps", Key.N, "Icon.Step", 1),
         new(EditorTool.Stamp, null, "Stickers", "Stickers: check, cross, star, heart…", Key.S, "Icon.Stamp", 1),
-        new(EditorTool.Spotlight, null, "Spotlight", "Spotlight: dim everything else", Key.F, "Icon.Spotlight", 1),
         new(EditorTool.Blur, null, "Blur", "Blur or pixelate", Key.B, "Icon.Blur", 1),
         new(EditorTool.Redact, null, "Redact", "Redact", Key.D, "Icon.Redact", 1),
         new(EditorTool.Eraser, null, "Eraser", "Eraser", Key.E, "Icon.Eraser", 1),

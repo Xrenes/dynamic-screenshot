@@ -48,6 +48,10 @@
                     <Button Style="{StaticResource IconButton}" Click="OnCopy" ToolTip="Copy image (Ctrl+C)">
                         <controls:IconGlyph Data="{StaticResource Icon.Copy}"/>
                     </Button>
+                    <Button x:Name="GrabTextButton" Style="{StaticResource IconButton}" Click="OnGrabText"
+                            ToolTip="Grab text: drag a box over the text you want, it's copied (Esc to stop)" AutomationProperties.Name="Grab text">
+                        <controls:IconGlyph Data="{StaticResource Icon.TextGrab}"/>
+                    </Button>
                     <Button x:Name="CopyTextButton" Style="{StaticResource IconButton}" Click="OnCopyText"
                             ToolTip="Copy the text in this screenshot (Ctrl+Shift+C)" AutomationProperties.Name="Copy text">
                         <controls:IconGlyph Data="{StaticResource Icon.TextScan}"/>

@@ -72,6 +72,11 @@ public sealed record AppSettings
 
     public TextStyle TextStyle { get; init; } = TextStyle.Plain;
 
+    /// <summary>The places shown under Share, by id, comma-separated (chosen in Settings).</summary>
+    public string ShareTargets { get; init; } = DefaultShareTargets;
+
+    public const string DefaultShareTargets = "whatsapp,messenger,facebook,mail";
+
     /// <summary>Returns a copy with every value forced into its valid range.</summary>
     public AppSettings Normalize() => this with
     {

@@ -4,6 +4,7 @@ using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Editing;
+using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
@@ -26,12 +27,19 @@ internal enum CaptureAction
 
     /// <summary>Read the text in the area and copy it (Ctrl + Shift + C).</summary>
     CopyText,
+
+    /// <summary>Copy the picture and open the chosen app or website to paste it into (the target is in SavePath).</summary>
+    Share,
 }
+
+/// <summary>How to save or copy: format, JPEG quality, PDF layout, size (1 = full size) and selectable PDF text.</summary>
+internal sealed record CaptureExport(ExportFormat Format, int JpegQuality, PdfExportOptions Pdf, double Scale, bool SelectableText);
 
 /// <summary>A finished capture: the screenshot with what was drawn on it, what to do with it, and where it came from.</summary>
 /// <param name="Start">How the editor carries on: the tool options and the tool that was in use on the overlay.</param>
 /// <param name="SavePath">For <see cref="CaptureAction.Save"/>: the file the user chose.</param>
-internal sealed record CaptureResult(EditorDocument Document, CaptureAction Action, PixelRect ScreenArea, EditorStart? Start = null, string? SavePath = null)
+/// <param name="Export">The options picked in the save or copy panel (null: the saved defaults).</param>
+internal sealed record CaptureResult(EditorDocument Document, CaptureAction Action, PixelRect ScreenArea, EditorStart? Start = null, string? SavePath = null, CaptureExport? Export = null)
 {
     /// <summary>The captured pixels, without the drawings.</summary>
     public PixelBuffer Image => Document.Image;
@@ -52,7 +60,17 @@ internal sealed class CaptureCoordinator
     /// <summary>A capture ended without the picture the user asked for; the message says why, in plain words.</summary>
     public event EventHandler<string>? Failed;
 
+    /// <summary>The Settings button on the overlay's tool bar: the capture closes and Settings opens.</summary>
+    public event EventHandler? SettingsRequested;
+
     public bool IsActive => _overlays.Count > 0;
+
+    /// <summary>Closes the capture (it would cover Settings) and asks the app to open Settings.</summary>
+    internal void RequestSettings()
+    {
+        Cancel();
+        SettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     public void Start(AppSettings settings)
     {
