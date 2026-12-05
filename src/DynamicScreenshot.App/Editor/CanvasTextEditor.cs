@@ -29,23 +29,19 @@ internal static class CanvasTextEditor
     public static TextBox Create(TextAnnotation template, Style style)
     {
         ArgumentNullException.ThrowIfNull(template);
-        double pad = AnnotationPainter.TextPadding(template);
         var textBrush = AnnotationPainter.TextBrush(template);
         var box = new TextBox
         {
             Style = style,
             Text = template.Text,
             FontFamily = AnnotationPainter.FontFamilyFor(template.FontFamily),
-            FontSize = template.FontSize,
             FontWeight = template.Bold ? FontWeights.Bold : FontWeights.Normal,
             FontStyle = template.Italic ? FontStyles.Italic : FontStyles.Normal,
             Foreground = textBrush,
             CaretBrush = textBrush,
             Background = template.HasBackground ? AnnotationPainter.BrushFor(template.Color) : new SolidColorBrush(Color.FromArgb(48, 0, 0, 0)),
-            Padding = new Thickness(pad),
         };
-        Canvas.SetLeft(box, template.Origin.X - pad - TextBoxInset);
-        Canvas.SetTop(box, template.Origin.Y - pad);
+        Resize(box, template);
 
         // Focus only once the box is in the visual tree; focusing earlier silently fails and typed
         // letters would be taken as tool shortcuts instead.
@@ -58,7 +54,25 @@ internal static class CanvasTextEditor
         return box;
     }
 
-    /// <summary>What finishing the box does to the document: adds, changes or removes the mark, or nothing.</summary>
+    /// <summary>
+    /// Sizes and places an open box for its mark's font size (set when the box opens, and again when the mouse wheel
+    /// changes the size while typing). The label style's padding grows with the size.
+    /// </summary>
+    public static void Resize(TextBox box, TextAnnotation template)
+    {
+        ArgumentNullException.ThrowIfNull(box);
+        ArgumentNullException.ThrowIfNull(template);
+        double pad = AnnotationPainter.TextPadding(template);
+        box.FontSize = template.FontSize;
+        box.Padding = new Thickness(pad);
+        Canvas.SetLeft(box, template.Origin.X - pad - TextBoxInset);
+        Canvas.SetTop(box, template.Origin.Y - pad);
+    }
+
+    /// <summary>
+    /// What finishing the box does to the document: adds, changes or removes the mark, or nothing. A changed mark may
+    /// differ in its words or in its size (the mouse wheel sizes the text while typing).
+    /// </summary>
     public static EditorDocument Apply(EditorDocument document, TextAnnotation template, bool isNew, string typed)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -74,6 +88,7 @@ internal static class CanvasTextEditor
             return document.Remove(template.Id);
         }
 
-        return text != template.Text ? document.Replace(template with { Text = text }) : document;
+        var changed = template with { Text = text };
+        return document.Find(template.Id) is { } existing && !existing.Equals(changed) ? document.Replace(changed) : document;
     }
 }

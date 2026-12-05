@@ -17,8 +17,9 @@ namespace DynamicScreenshot.App.Capture;
 /// <summary>
 /// Drawing on the selected area, the Lightshot way: a click on the tool bar picks a tool (click it again, press Esc
 /// or right-click to put it down and adjust the area again), presses inside the area draw, the color button sets the
-/// color and size, and Ctrl + Z undoes. The editor's own tools do the drawing, so a mark looks the same here, in the
-/// editor and in saved files; marks are kept in screen pixels, so resizing the area afterwards keeps them in place.
+/// color and size, the mouse wheel sizes the tool live, and Ctrl + Z undoes. The editor's own tools do the drawing, so
+/// a mark looks the same here, in the editor and in saved files; marks are kept in screen pixels, so resizing the area
+/// afterwards keeps them in place.
 /// </summary>
 internal partial class CaptureOverlayWindow : IEditorContext
 {
@@ -108,6 +109,7 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
         var box = CanvasTextEditor.Create(template, (Style)FindResource("CanvasTextBox"));
         box.PreviewKeyDown += OnTextEditorKeyDown; // Preview: the multi-line TextBox would otherwise eat Enter
+        box.PreviewMouseWheel += OnTextEditorWheel; // and the wheel: it sizes the text instead of scrolling the box
         box.LostKeyboardFocus += (_, _) => Dispatcher.InvokeAsync(() =>
         {
             if (ReferenceEquals(_textEditor, box))
@@ -202,6 +204,7 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
         CommitTextEditing();
         CloseOptions();
+        HideSizePreview();
         if (info.Shape is { } shape)
         {
             _options = _options with { Shape = shape };
@@ -226,6 +229,7 @@ internal partial class CaptureOverlayWindow : IEditorContext
     {
         CommitTextEditing();
         CloseOptions();
+        HideSizePreview();
         if (_tool is not null)
         {
             _tool.OnDeactivated();
@@ -236,20 +240,6 @@ internal partial class CaptureOverlayWindow : IEditorContext
         _toolInfo = null;
         SyncToolButtons();
         LayoutHint();
-    }
-
-    /// <summary>Ctrl + wheel: Lightshot's wheel-sized brush (the plain wheel starts the scrolling capture here).</summary>
-    private void ResizeActiveTool(int notches)
-    {
-        if (_toolInfo is not { } info || _options.SizeOf(info.Tool) is null)
-        {
-            ShowNote("Pick a drawing tool, then Ctrl + wheel changes its size", NoteDuration);
-            return;
-        }
-
-        _options = _options.Resized(info.Tool, notches);
-        RefreshOptions(info.Tool);
-        ShowNote($"{info.Name}: size {_options.SizeOf(info.Tool):0}", NoteDuration);
     }
 
     private void BuildToolStrip()

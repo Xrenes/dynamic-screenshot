@@ -56,6 +56,19 @@
                 <TextBlock x:Name="SizeText" FontWeight="SemiBold"/>
             </Border>
 
+            <!-- Live preview of the growing screenshot (only while scrolling, gone once it is saved), outside the area
+                 when there's room. Under the bars and panels, so it never covers them. -->
+            <Border x:Name="PreviewCard" Style="{StaticResource OverlayCard}" Visibility="Collapsed" IsHitTestVisible="False">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="LIVE PREVIEW" FontSize="10" FontWeight="SemiBold"
+                               Foreground="{StaticResource Brush.TextMuted}" Margin="2,0,0,7"/>
+                    <Border Background="{StaticResource Brush.Canvas}" CornerRadius="5" ClipToBounds="True">
+                        <Image x:Name="PreviewImage" Stretch="Uniform" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                </DockPanel>
+            </Border>
+
             <!-- Tool bar, standing beside the area (Lightshot's tools first, then Dynamic Screenshot's) -->
             <Border x:Name="ToolPanel" Style="{StaticResource OverlayBar}" Visibility="Collapsed">
                 <WrapPanel x:Name="ToolStrip" Orientation="Vertical"/>
@@ -146,17 +159,37 @@
                 </StackPanel>
             </Border>
 
-            <!-- Live preview of the growing screenshot (only once scrolling has started) -->
-            <Border x:Name="PreviewCard" Style="{StaticResource OverlayCard}" Visibility="Collapsed" IsHitTestVisible="False">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="LIVE PREVIEW" FontSize="10" FontWeight="SemiBold"
-                               Foreground="{StaticResource Brush.TextMuted}" Margin="2,0,0,7"/>
-                    <Border Background="{StaticResource Brush.Canvas}" CornerRadius="5" ClipToBounds="True">
-                        <Image x:Name="PreviewImage" Stretch="Uniform" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                               RenderOptions.BitmapScalingMode="HighQuality"/>
-                    </Border>
-                </DockPanel>
-            </Border>
+            <!-- Magnifier while adjusting the area's corners or edges: the grabbed corner (or spot on the edge) in the
+                 middle, zoomed in, with the area's edges drawn through it -->
+            <Grid x:Name="Loupe" Width="110" Height="110" IsHitTestVisible="False" Visibility="Collapsed">
+                <Grid>
+                    <Grid.Clip>
+                        <EllipseGeometry Center="55,55" RadiusX="55" RadiusY="55"/>
+                    </Grid.Clip>
+                    <Rectangle>
+                        <Rectangle.Fill>
+                            <VisualBrush x:Name="LoupeBrush" Visual="{Binding ElementName=ImageLayer}" ViewboxUnits="Absolute" Stretch="Fill"/>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Canvas ClipToBounds="True">
+                        <Rectangle x:Name="LoupeFrameHalo" Stroke="#8C000000" StrokeThickness="5"/>
+                        <Rectangle x:Name="LoupeFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="3"/>
+                    </Canvas>
+                </Grid>
+                <Ellipse Stroke="#E6E6E6" StrokeThickness="2.5">
+                    <Ellipse.Effect>
+                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.45"/>
+                    </Ellipse.Effect>
+                </Ellipse>
+            </Grid>
+
+            <!-- Mouse wheel sizing: a sample of the new size at the mouse, and the size, for a moment -->
+            <Canvas x:Name="SizePreview" IsHitTestVisible="False" Visibility="Collapsed">
+                <Image x:Name="SizeSample" Stretch="Fill"/>
+                <Border x:Name="SizeTag" Style="{StaticResource OverlayPill}" Padding="9,4">
+                    <TextBlock x:Name="SizeTagText" FontWeight="SemiBold" FontSize="12"/>
+                </Border>
+            </Canvas>
 
             <Border x:Name="HintPill" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Padding="12,6">
                 <StackPanel Orientation="Horizontal">

@@ -46,6 +46,12 @@ public sealed class History<T>
         return new History<T>(state, undo, ImmutableList<T>.Empty, Capacity);
     }
 
+    /// <summary>
+    /// Changes the present state without a new undo step, so a run of small changes (a few mouse-wheel turns) is undone
+    /// in one go. The redo stack is discarded, as with <see cref="Push"/>.
+    /// </summary>
+    public History<T> ReplacePresent(T state) => new(state, _undo, ImmutableList<T>.Empty, Capacity);
+
     public History<T> Undo() =>
         CanUndo ? new History<T>(_undo[^1], _undo.RemoveAt(_undo.Count - 1), _redo.Add(Present), Capacity) : this;
 

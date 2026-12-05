@@ -238,6 +238,8 @@ internal static partial class UiFlowTests
         check.Expect(overlay.PausedTool == EditorTool.Pen && overlay.ActiveTool is null, $"{input}: the pen pauses");
         check.Expect(overlay.IsScanLit && overlay.DirectionPanel.IsVisible, $"{input}: the lock shows unlocked");
         check.Expect(await WaitUntil(() => overlay.PreviewCard.IsVisible, TimeSpan.FromSeconds(3)), $"{input}: the live preview appears once the capture starts");
+        var preview = new Rect(Canvas.GetLeft(overlay.PreviewCard), Canvas.GetTop(overlay.PreviewCard), overlay.PreviewCard.Width, overlay.PreviewCard.Height);
+        check.Expect(!preview.IntersectsWith(AreaInWindowUnits(overlay)), $"{input}: the live preview stays outside the area when there's room (preview {preview})");
         await Task.Delay(1200);
         check.Expect(!overlay.ToolPanel.IsVisible && !overlay.ActionPanel.IsVisible, $"{input}: while unlocked nothing can be edited: the tool and action bars stay away");
         check.Expect(await WaitUntil(() => overlay.LiveMarksShown, TimeSpan.FromSeconds(3)), $"{input}: the drawing stays on screen over the live page");

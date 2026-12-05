@@ -9,6 +9,18 @@ capture.
 
 <p align="center"><img src="docs/editor.png" width="560" alt="The editor with annotations"></p>
 
+## Download
+
+Two ways to get it, both from the [Releases](../../releases) page (Windows 10 2004 or later, 64-bit):
+
+- **Click and run**: `DynamicScreenshot-<version>-portable.exe`. One file, nothing to install. Double-click it and
+  it sits in the tray; press Alt + S.
+- **Windows installer**: `DynamicScreenshot-<version>-setup.msi`. Installs for your user only (no admin needed),
+  adds a Start menu shortcut, and uninstalls from Settings › Apps.
+
+To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK and
+`dotnet tool install --global wix --version 5.0.2`). They land in `dist\`.
+
 ## Features
 
 **Lives in the notification area**
@@ -21,14 +33,19 @@ capture.
 - The screen stays as it is (no blur or dimming); the selected area gets a frame.
 - Click a window or its content area to select it (scroll the mouse wheel to switch between the content area and the
   whole window), or drag any rectangle. Resize it on the spot from its edges and corners, or drag it to move it.
+  While you adjust a corner or edge, a small **magnifier** shows it zoomed in, so it lands on the exact pixel. It
+  floats just outside the area, so it never covers what you're selecting.
   **Enter** with nothing selected saves the whole screen. **Esc** makes it all disappear.
 - Every panel has its own side: the **tools** (with the scroll lock above them) on the right, the **action bar** at
-  the bottom, the **live preview** on the left and the capture bar on top. Near a screen edge a panel moves inside the
-  area on its own side.
+  the bottom, the **live preview** on the left and the capture bar on top. The live preview stays outside the area
+  (past the tools on the right when the left has no room); only when there's no room outside, near a screen edge, does
+  a panel move inside the area on its own side.
 - Draw right on the area: **pen, line, arrow, rectangle, marker, text, color** and **undo**, then **select, ellipse,
   numbered steps, stickers, blur, redact** and **eraser**, and a **Settings** button. Click a tool again (or press
-  Esc) to put it down. **Double-click a tool, press and hold it, or right-click it** to open its color, size and style;
-  **Ctrl + wheel** changes the size.
+  Esc) to put it down. **Double-click a tool, press and hold it, or right-click it** to open its color, size and style.
+- **The mouse wheel sizes things, live**: with a tool picked it makes the line thicker or the text, steps or stickers
+  bigger (up is bigger), with a sample of the new size at the mouse that fades a moment later. While typing it sizes
+  the text; with Select it sizes the picked mark (a run of turns is one undo step). Lines start thicker than before.
 - The action bar: **grab text** (drag a box over just the text you want), **copy all the text**, **print**,
   **copy** (image, half size or text), **save** (PNG, JPEG or PDF, size, Quick save or Save as…), **share** and
   **close**. **Enter** quick-saves straight to your screenshots folder. What you drew comes along.
@@ -43,7 +60,7 @@ capture.
 - Scroll up a little and then far down (or the other way): everything you pass is captured once, in order.
 - **Done** (or the lock) locks it again: the area holds still and the tools come back, so you can draw on it.
   Nothing can be edited while it is unlocked. Unlock to go on; Enter, Save, Copy or Share finish with the whole long
-  screenshot.
+  screenshot, and the live preview is gone the moment you press one of them.
 - **What you drew stays on the content it was drawn on**: on screen while the page moves, in the live preview (which
   shows the long screenshot around where you are), and in the result.
 **Scrolling capture (vertical and horizontal)**
@@ -91,7 +108,7 @@ Everything stays on your PC.
 | Where | Keys |
 |---|---|
 | Anywhere | **Alt + S** start a capture |
-| Area selected | **Enter** quick save (with nothing selected: the whole screen) · **Ctrl + C** copy · **Ctrl + S** save · **Ctrl + P** print · **Ctrl + Shift + C** copy text · **Ctrl + Z / Y** undo / redo · **↓ ↑ ← →** unlock scrolling · **Ctrl + wheel** tool size · **Ctrl + arrows** move · **Esc** put the tool down, then close |
+| Area selected | **Enter** quick save (with nothing selected: the whole screen) · **Ctrl + C** copy · **Ctrl + S** save · **Ctrl + P** print · **Ctrl + Shift + C** copy text · **Ctrl + Z / Y** undo / redo · **↓ ↑ ← →** unlock scrolling · **wheel** tool, text or mark size · **Ctrl + arrows** move · **Esc** put the tool down, then close |
 | Overlay tools | **P** pen · **L** line · **A** arrow · **R** rectangle · **H** marker · **T** text · **V** select · **O** ellipse · **N** step · **S** stickers · **B** blur · **D** redact · **E** eraser |
 | Scroll capture | **Done** or the lock: lock and edit · wheel beside the area: one step · **Enter** lock and save · **Esc** back to the area (twice to discard once something was captured) |
 | Editor tools | **V** select · **C** crop · **P** pen · **H** highlighter · **A** arrow · **R** shape · **T** text · **N** step · **S** stickers · **B** blur · **D** redact · **E** eraser |
@@ -129,7 +146,8 @@ Capture overlay with the direction keys (passing on Windows 11 at 3840×2160):
 | Check | Result |
 |---|---|
 | UI: select, resize on the spot, direction keys above the tool bar, action bar under the area, pen, arrow, undo, color panel, press-and-hold and double-click open a tool's options, Esc in layers, move, Enter and Ctrl + C (27 checks) | pass |
-| UI: ↓ and its button start a capture with the pen picked; the pen pauses but stays lit, the drawing stays on screen, the lit direction (or Esc) stops it and everything comes back; the wheel alone starts nothing (34 checks) | pass |
+| UI: the magnifier shows only while adjusting a corner or edge, centered on it and outside the area; the wheel sizes each tool (with a sample at the mouse that fades), the line being drawn, the text being typed and a picked mark (one undo step); lines start thicker (35 checks) | pass |
+| UI: ↓ and its button start a capture with the pen picked; the pen pauses but stays lit, the drawing stays on screen, the live preview shows outside the area, the lit direction (or Esc) stops it and everything comes back; the wheel alone starts nothing (37 checks) | pass |
 | UI: direction buttons and keys: nothing scrolls by itself, the wheel over the page is captured, the lit key stops, holding a key doesn't repeat, → beside the page steps right, → then ↓ on a page that can't scroll sideways, editor in front (35 checks) | rows/columns verified |
 | UI: draw in the middle of a capture: stop, draw, go on, finish; the drawing shows over the live page and lands on the same pixels of content in the long screenshot (13 checks) | pass |
 | UI: scroll capture of another app, and of an Edge web page, to the end with wheel turns beside the page | 150/150 rows |

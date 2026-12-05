@@ -17,3 +17,8 @@ selftest/
 
 # Local tooling
 .claude/
+
+# Packaging output (tools/package.ps1)
+artifacts/
+dist/
+*.wixpdb

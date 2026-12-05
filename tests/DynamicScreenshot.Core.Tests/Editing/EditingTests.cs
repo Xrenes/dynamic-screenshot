@@ -228,6 +228,17 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void ReplacePresent_KeepsOneUndoStep_AndClearsRedo()
+    {
+        var history = History<int>.Start(0).Push(1).ReplacePresent(2).ReplacePresent(3);
+
+        Assert.Equal(3, history.Present);
+        Assert.Equal(1, history.UndoCount);
+        Assert.Equal(0, history.Undo().Present); // the whole run is undone at once
+        Assert.False(History<int>.Start(0).Push(1).Undo().ReplacePresent(4).CanRedo);
+    }
+
+    [Fact]
     public void UndoAndRedo_AreNoOps_AtTheEnds()
     {
         var history = History<int>.Start(7);

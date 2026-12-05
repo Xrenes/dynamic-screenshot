@@ -337,6 +337,7 @@ internal partial class CaptureOverlayWindow
         LiveStatus.Text = "Finishing — putting the screenshot together…  (Esc cancels)";
         LiveDot.Visibility = Visibility.Collapsed;
         FinishSpinner.Visibility = Visibility.Visible;
+        LayoutChrome(); // the live preview is gone at once: only the capture bar's progress stays while it is put together
         try
         {
             var capture = await engine.FinishAsync();

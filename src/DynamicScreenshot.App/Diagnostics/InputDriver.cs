@@ -85,6 +85,33 @@ internal static class InputDriver
         await Task.Delay(280);
     }
 
+    /// <summary>Presses the left button at <paramref name="point"/> and keeps it down; <see cref="ReleaseAsync"/> lets go.</summary>
+    public static async Task PressAsync(Point point)
+    {
+        MoveTo(point);
+        await Task.Delay(110);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(70);
+    }
+
+    /// <summary>Moves the mouse in small steps, as a hand would (a drag, while the button is held).</summary>
+    public static async Task GlideAsync(Point from, Point to, int steps = 12)
+    {
+        for (int i = 1; i <= steps; i++)
+        {
+            MoveTo(new Point(from.X + ((to.X - from.X) * i / steps), from.Y + ((to.Y - from.Y) * i / steps)));
+            await Task.Delay(18);
+        }
+
+        await Task.Delay(120);
+    }
+
+    public static async Task ReleaseAsync()
+    {
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(280);
+    }
+
     /// <summary>Presses the keys together (in order) and releases them in reverse.</summary>
     public static async Task KeysAsync(params byte[] keys)
     {

@@ -21,6 +21,8 @@ internal partial class CaptureOverlayWindow
     private const double ActionBarAllowance = 70; // the action bar plus its gap, kept free under the tool bar
     private const double MinToolColumn = 160;
     private const double PreviewWidth = 220;
+    private const double MinPreviewWidth = 130; // narrower than this outside the area, it goes inside instead
+    private const double PreviewGap = 16;
     private const double InsetPreviewWidth = 170;
     private const double DirectionGap = 6; // between the direction keys and the tool bar under them
     private static readonly Size Unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
@@ -64,6 +66,11 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
+        if (_mode is not (OverlayMode.Selected or OverlayMode.Annotating))
+        {
+            HideSizePreview(); // the wheel's size preview belongs to drawing
+        }
+
         bool live = _mode is OverlayMode.Live or OverlayMode.Finishing;
         bool adjusting = _mode is OverlayMode.Selected or OverlayMode.Moving or OverlayMode.Resizing or OverlayMode.Annotating;
         bool hasSelection = !_selection.IsEmpty && (adjusting || live || _mode == OverlayMode.Drawing);
@@ -89,7 +96,11 @@ internal partial class CaptureOverlayWindow
 
         FinishButton.Visibility = Show(_mode is OverlayMode.Live or OverlayMode.Finishing); // Done stops scrolling
         Hud.Visibility = Show(showHud);
-        PreviewCard.Visibility = Show(showHud); // the preview appears only once scrolling has started
+
+        // The preview appears only once scrolling has started, and is gone as soon as the screenshot is saved,
+        // copied or shared (while it is being put together, only the capture bar's progress shows).
+        bool preview = showHud && _mode != OverlayMode.Finishing;
+        PreviewCard.Visibility = Show(preview);
         AnnotationLayer.Clip = hasSelection
             ? new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height))
             : Geometry.Empty;
@@ -113,6 +124,10 @@ internal partial class CaptureOverlayWindow
         if (showHud)
         {
             LayoutHud(area, bounds);
+        }
+
+        if (preview)
+        {
             LayoutPreview(area, bounds);
         }
 
@@ -169,8 +184,8 @@ internal partial class CaptureOverlayWindow
         if (_mode == OverlayMode.Selected)
         {
             return _toolInfo is { } tool
-                ? $"{tool.Name}: draw inside the area  ·  Ctrl + wheel: size  ·  Esc puts the tool down  ·  Wheel or ↓ ↑ ← → scroll-capture"
-                : "Pick a tool to draw  ·  Mouse wheel or ↓ ↑ ← → for a scrolling capture  ·  Enter: editor  ·  Ctrl + C: copy  ·  Ctrl + S: save  ·  Esc: close";
+                ? $"{tool.Name}: draw inside the area  ·  Wheel: size  ·  Esc puts the tool down"
+                : "Pick a tool to draw  ·  The lock above the tools unlocks scrolling  ·  Enter: save  ·  Ctrl + C: copy  ·  Esc: close";
         }
 
         return _candidates.Count > 1
@@ -344,16 +359,26 @@ internal partial class CaptureOverlayWindow
         PlaceAt(Hud, rect.X, rect.Y);
     }
 
-    /// <summary>The live preview is always on the left of the area, or inside along its left edge when there's no room.</summary>
+    /// <summary>
+    /// The live preview stays outside the area whenever there is room: on its left (narrower if need be), otherwise
+    /// beyond the tool bar on its right. Only when neither side has room does it go inside, along the area's left edge.
+    /// </summary>
     private void LayoutPreview(Rect area, Rect bounds)
     {
-        double room = area.X - (2 * EdgeMargin) - 8;
         double height = Math.Min(Math.Max(area.Height, 240), Math.Min(560, bounds.Height - (2 * EdgeMargin)));
         double top = Math.Clamp(area.Y, EdgeMargin, Math.Max(EdgeMargin, bounds.Height - height - EdgeMargin));
+        double leftRoom = area.X - PreviewGap - EdgeMargin;
+        double rightStart = Math.Max(area.Right, Math.Max(_directionBarRect.Right, _toolBarRect.Right)) + PreviewGap;
+        double rightRoom = bounds.Width - EdgeMargin - rightStart;
         Rect rect;
-        if (room >= PreviewWidth)
+        if (leftRoom >= MinPreviewWidth)
         {
-            rect = new Rect(area.X - 16 - PreviewWidth, top, PreviewWidth, height);
+            double width = Math.Min(PreviewWidth, leftRoom);
+            rect = new Rect(area.X - PreviewGap - width, top, width, height);
+        }
+        else if (rightRoom >= MinPreviewWidth)
+        {
+            rect = new Rect(rightStart, top, Math.Min(PreviewWidth, rightRoom), height);
         }
         else
         {
