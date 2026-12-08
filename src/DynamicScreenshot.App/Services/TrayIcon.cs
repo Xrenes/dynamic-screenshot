@@ -41,6 +41,7 @@ internal sealed class TrayIcon : IDisposable
         AddItem("Open screenshots folder", (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
         _menu.Items.Add(_windowsSeparator); // open editors are listed after this separator
         _menu.Items.Add(new WinForms.ToolStripSeparator());
+        AddItem("Check for updates", (_, _) => UpdateCheckRequested?.Invoke(this, EventArgs.Empty));
         AddItem("Exit", (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
         _menu.Opening += (_, _) => RefreshWindowItems();
         RefreshWindowItems();
@@ -77,6 +78,8 @@ internal sealed class TrayIcon : IDisposable
     public event EventHandler? OpenFolderRequested;
 
     public event EventHandler? ExitRequested;
+
+    public event EventHandler? UpdateCheckRequested;
 
     public void SetHotkeyText(string? hotkey)
     {

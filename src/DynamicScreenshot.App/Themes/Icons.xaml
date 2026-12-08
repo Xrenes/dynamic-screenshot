@@ -46,6 +46,11 @@
     <Geometry x:Key="Icon.Info">M12,3.5 A8.5,8.5 0 1 1 12,20.5 A8.5,8.5 0 1 1 12,3.5 Z M12,11 V16.5 M12,7.6 V7.7</Geometry>
     <Geometry x:Key="Icon.Warning">M12,4 L21,19.5 H3 Z M12,10 V14 M12,16.9 V17</Geometry>
 
+    <!-- Release notes: what kind of change -->
+    <Geometry x:Key="Icon.Sparkle">M11,3.5 L12.9,9.1 L18.5,11 L12.9,12.9 L11,18.5 L9.1,12.9 L3.5,11 L9.1,9.1 Z M18.5,15.5 L19.3,17.7 L21.5,18.5 L19.3,19.3 L18.5,21.5 L17.7,19.3 L15.5,18.5 L17.7,17.7 Z</Geometry>
+    <Geometry x:Key="Icon.ArrowUp">M12,19.5 V4.5 M6,10.5 L12,4.5 L18,10.5</Geometry>
+    <Geometry x:Key="Icon.External">M13.5,4.5 H19.5 V10.5 M19.5,4.5 L11,13 M17.5,14 V19.5 H4.5 V6.5 H10</Geometry>
+
     <!-- Window chrome -->
     <Geometry x:Key="Icon.Minimize">M6,12 H18</Geometry>
     <Geometry x:Key="Icon.Maximize">M6,6 H18 V18 H6 Z</Geometry>

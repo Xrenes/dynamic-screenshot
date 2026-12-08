@@ -39,6 +39,7 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.OpenFolderRequested += (_, _) => OpenSaveFolder();
         _tray.ExitRequested += (_, _) => Exit();
+        _tray.UpdateCheckRequested += (_, _) => _ = CheckForUpdatesAsync(manual: true);
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += (_, _) => StartCapture();
         _capture.Completed += OnCaptureCompleted;
@@ -62,6 +63,14 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         Log.Info("Dynamic Screenshot started.");
         RegisterHotkey(Settings.Hotkey, notifyOnFailure: true);
         SyncStartupRegistration();
+        Updater.CleanUp();
+        if (Updater.TakeWhatsNew() is { } updated)
+        {
+            Log.Info($"Updated to {updated.Release.Tag}.");
+            _ = ShowWhatsNewAsync(updated.Release, updated.From);
+        }
+
+        _ = CheckForUpdatesLaterAsync();
         if (Settings.ShowWelcome && !quiet)
         {
             Notify("Dynamic Screenshot is running", $"Press {Settings.Hotkey} to capture. Click the icon in the notification area (^) for settings.");
@@ -336,11 +345,85 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         }
     }
 
+    private UpdateWindow? _updateWindow;
+
+    /// <summary>Right after an update: what's new in the version that is now running.</summary>
+    private async Task ShowWhatsNewAsync(Core.Updates.ReleaseInfo release, Version? from)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // let the tray icon settle first
+        if (_disposed || _updateWindow is not null)
+        {
+            return;
+        }
+
+        _updateWindow = UpdateWindow.ForWhatsNew(release, from);
+        _updateWindow.Closed += (_, _) => _updateWindow = null;
+        _updateWindow.Show();
+        _updateWindow.Activate();
+    }
+
+    /// <summary>The automatic check: a little after startup (so signing in stays fast), at most about once a day.</summary>
+    private async Task CheckForUpdatesLaterAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        if (!_disposed && Updater.IsCheckDue)
+        {
+            await CheckForUpdatesAsync(manual: false);
+        }
+    }
+
+    /// <summary>
+    /// Looks for a newer release and offers it. Asked for from the tray menu, it also says when the app is up to date
+    /// or the check failed; the automatic check stays silent then (offline PCs are normal).
+    /// </summary>
+    internal async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_updateWindow is { IsWhatsNew: false })
+        {
+            _updateWindow.Activate();
+            return;
+        }
+
+        try
+        {
+            var release = await Updater.CheckAsync(manual);
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (release is null)
+            {
+                if (manual)
+                {
+                    _tray.Notify("You're up to date", $"Dynamic Screenshot {Updater.CurrentVersion.ToString(3)} is the latest version.");
+                }
+
+                return;
+            }
+
+            _updateWindow?.Close(); // a "what's new" still open gives way to the newer update
+            _updateWindow = UpdateWindow.ForUpdate(release, Exit);
+            _updateWindow.Closed += (_, _) => _updateWindow = null;
+            _updateWindow.Show();
+            _updateWindow.Activate();
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException)
+        {
+            Log.Info($"Update check failed: {ex.Message}");
+            if (manual)
+            {
+                _tray.Notify("Couldn't check for updates", "Check your internet connection and try again.", isWarning: true);
+            }
+        }
+    }
+
     private void SyncStartupRegistration()
     {
         try
         {
-            if (StartupRegistration.IsEnabled() != Settings.LaunchAtStartup)
+            bool enabled = StartupRegistration.IsEnabled();
+            if (enabled != Settings.LaunchAtStartup || (enabled && !StartupRegistration.PointsHere()))
             {
                 StartupRegistration.Apply(Settings.LaunchAtStartup);
             }

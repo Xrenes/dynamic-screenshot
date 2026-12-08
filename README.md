@@ -34,10 +34,18 @@ To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK
 - No taskbar buttons: the app sits next to the clock (or under the **^** arrow). The editor minimizes there too.
 - Click the icon to open **Settings**, or to bring back an open editor. Right-click for every option (capture,
   settings, screenshots folder, open editors, exit). Launching the app again also opens Settings.
+- Starts with Windows (on by default; switch it off in Settings). The installer opens the app right away.
+
+**Updates**
+- About once a day the app checks the GitHub releases. A new version shows up in a small window with its
+  features (new, improved, fixed) and **Update now**, **Remind me later** or **Skip this version**.
+- Update now downloads it with a progress bar, installs it, and reopens the app, which then shows what's new.
+  Right-click the tray icon › **Check for updates** to look at any time. Offline PCs simply skip the check.
 
 **Capture, the Lightshot way**
 - Global shortcut **Alt + S** (configurable).
-- The screen stays as it is (no blur or dimming); the selected area gets a frame.
+- The screen around the area is blurred and dimmed, sized to each display (stronger on 1366x768 or 1080p screens,
+  lighter on 4K) until you choose your own values in Settings. The area gets a crisp frame with a dark outline.
 - Click a window or its content area to select it (scroll the mouse wheel to switch between the content area and the
   whole window), or drag any rectangle. Resize it on the spot from its edges and corners, or drag it to move it.
   While you adjust a corner or edge, a small **magnifier** shows it zoomed in, so it lands on the exact pixel. It
@@ -132,6 +140,15 @@ dotnet build -c Release
 
 The app targets the Windows 10 (2004) SDK for text recognition; that adds the Windows API bindings
 (`Microsoft.Windows.SDK.NET.dll`, about 24 MB) next to the app.
+
+### Publishing an update
+
+1. Raise `<Version>` in `src/DynamicScreenshot.App/DynamicScreenshot.App.csproj`.
+2. `.	ools\package.ps1 -Version 1.2.0` builds `dist\DynamicScreenshot-1.2.0-setup.msi` and the portable exe.
+3. `gh release create v1.2.0 dist/DynamicScreenshot-1.2.0-setup.msi dist/DynamicScreenshot-1.2.0-portable.exe --notes-file notes.md`
+
+Running copies offer it within a day. Use `## New`, `## Improved`, `## Fixed` and `## Known issues` headings in the
+notes: the app shows each as its own colored section (download tables and install steps stay on the web page).
 
 The app starts in the notification area. Click the tray icon for Settings; right-click it for every option.
 Start it with `--settings` to open Settings straight away, `--capture` to start a capture, or `--tray` to start quietly.
