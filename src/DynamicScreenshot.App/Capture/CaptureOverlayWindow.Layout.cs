@@ -83,6 +83,7 @@ internal partial class CaptureOverlayWindow
 
         LayoutHint();
         SelectionFrame.Visibility = Show(hasSelection);
+        SelectionHalo.Visibility = Show(hasSelection);
         SizeLabel.Visibility = Show(hasSelection && !showHud);
         HandleLayer.Visibility = Show(adjusting && !suspended); // the area can't be moved or resized mid-capture
         ToolPanel.Visibility = Show(bars || liveTools);
@@ -113,7 +114,11 @@ internal partial class CaptureOverlayWindow
 
         var area = ToDip(_selection);
         var bounds = new Rect(0, 0, _snapshot.Width / _scale, _snapshot.Height / _scale);
-        PlaceRect(SelectionFrame, new Rect(area.X - 1.5, area.Y - 1.5, area.Width + 3, area.Height + 3));
+        // The frame sits just outside the area, so it is never captured; the halo wraps one physical pixel around it.
+        double line = SelectionFrame.StrokeThickness;
+        double halo = SelectionHalo.StrokeThickness;
+        PlaceRect(SelectionFrame, new Rect(area.X - line, area.Y - line, area.Width + (2 * line), area.Height + (2 * line)));
+        PlaceRect(SelectionHalo, new Rect(area.X - halo, area.Y - halo, area.Width + (2 * halo), area.Height + (2 * halo)));
         LayoutHandles(area);
         LayoutSizeLabel(area);
         if (directions)

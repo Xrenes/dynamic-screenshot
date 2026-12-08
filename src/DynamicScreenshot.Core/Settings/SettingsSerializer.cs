@@ -27,6 +27,7 @@ public static class SettingsSerializer
             Hotkey = normalized.Hotkey.ToString(),
             BlurStrength = normalized.BlurStrength,
             DimOpacity = normalized.DimOpacity,
+            AutoOverlayLook = normalized.AutoOverlayLook,
             SaveFolder = normalized.SaveFolder,
             DefaultFormat = normalized.DefaultFormat.ToString(),
             JpegQuality = normalized.JpegQuality,
@@ -80,6 +81,7 @@ public static class SettingsSerializer
             Hotkey = HotkeyGesture.TryParse(document.Hotkey, out var hotkey) ? hotkey : defaults.Hotkey,
             BlurStrength = document.BlurStrength ?? defaults.BlurStrength,
             DimOpacity = document.DimOpacity ?? defaults.DimOpacity,
+            AutoOverlayLook = document.AutoOverlayLook ?? IsUntouchedLook(document),
             SaveFolder = document.SaveFolder ?? defaults.SaveFolder,
             DefaultFormat = ParseEnum(document.DefaultFormat, defaults.DefaultFormat),
             JpegQuality = document.JpegQuality ?? defaults.JpegQuality,
@@ -103,6 +105,14 @@ public static class SettingsSerializer
         return true;
     }
 
+    /// <summary>
+    /// Files from before the automatic look always stored blur and dim. Values still at the old defaults were never
+    /// chosen, so they become automatic; anything else was the user's choice and is kept.
+    /// </summary>
+    private static bool IsUntouchedLook(SettingsDocument document) =>
+        (document.BlurStrength ?? AppSettings.DefaultBlur) == AppSettings.DefaultBlur
+        && Math.Abs((document.DimOpacity ?? AppSettings.DefaultDim) - AppSettings.DefaultDim) < 0.005;
+
     private static T ParseEnum<T>(string? value, T fallback)
         where T : struct, Enum =>
         Enum.TryParse<T>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : fallback;
@@ -114,6 +124,8 @@ public static class SettingsSerializer
         public double? BlurStrength { get; set; }
 
         public double? DimOpacity { get; set; }
+
+        public bool? AutoOverlayLook { get; set; }
 
         public string? SaveFolder { get; set; }
 

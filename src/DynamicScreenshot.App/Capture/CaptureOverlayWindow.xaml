@@ -36,7 +36,7 @@
 
         <Canvas x:Name="ChromeLayer">
             <!-- Smart window / panel suggestion -->
-            <Rectangle x:Name="HoverFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="2" Fill="#145B8CFF"
+            <Rectangle x:Name="HoverFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="2" Fill="#145B8CFF" SnapsToDevicePixels="True"
                        RadiusX="2" RadiusY="2" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Border x:Name="HoverLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal">
@@ -46,8 +46,11 @@
             </Border>
 
             <!-- Selection -->
-            <Rectangle x:Name="SelectionFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5"
+            <!-- A dark outline under the accent line keeps the frame visible on light and dark content alike. -->
+            <Rectangle x:Name="SelectionHalo" Stroke="#99000000" StrokeThickness="3" SnapsToDevicePixels="True"
                        IsHitTestVisible="False" Visibility="Collapsed"/>
+            <Rectangle x:Name="SelectionFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5"
+                       SnapsToDevicePixels="True" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Canvas x:Name="HandleLayer" IsHitTestVisible="False" Visibility="Collapsed"/>
             <!-- Grab text: the box being dragged over the text to copy -->
             <Rectangle x:Name="GrabBox" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5" StrokeDashArray="4 3"

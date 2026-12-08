@@ -15,8 +15,8 @@ public sealed record AppSettings
     public const double MinTextSize = 10;
     public const double MaxTextSize = 96;
     public const int MaxFontNameLength = 100;
-    private const double DefaultBlur = 6;
-    private const double DefaultDim = 0.35;
+    public const double DefaultBlur = 6;
+    public const double DefaultDim = 0.35;
     private const double DefaultTextSize = 22;
 
     /// <summary>The default annotation color (a vivid red that reads well on most screenshots).</summary>
@@ -29,6 +29,17 @@ public sealed record AppSettings
 
     /// <summary>Darkening applied to the desktop outside the selection (0..0.8).</summary>
     public double DimOpacity { get; init; } = DefaultDim;
+
+    /// <summary>
+    /// True (the default) until the user sets blur or dim themselves: each screen then gets the look that suits its
+    /// resolution and scale (<see cref="OverlayLook.ForDisplay"/>) and <see cref="BlurStrength"/> and
+    /// <see cref="DimOpacity"/> are not used.
+    /// </summary>
+    public bool AutoOverlayLook { get; init; } = true;
+
+    /// <summary>The blur and dim to use on a display of this height (physical pixels) and scale.</summary>
+    public OverlayLook LookFor(int heightPixels, double scale) =>
+        AutoOverlayLook ? OverlayLook.ForDisplay(heightPixels, scale) : new OverlayLook(BlurStrength, DimOpacity);
 
     /// <summary>Folder for quick saves; empty means Pictures\Dynamic Screenshot.</summary>
     public string SaveFolder { get; init; } = string.Empty;
@@ -46,7 +57,8 @@ public sealed record AppSettings
     /// <summary>Read the text in a screenshot (Windows OCR, on this PC) so it can be selected and copied in PDFs.</summary>
     public bool PdfSelectableText { get; init; } = true;
 
-    public bool LaunchAtStartup { get; init; }
+    /// <summary>Start with Windows (in the notification area). On by default.</summary>
+    public bool LaunchAtStartup { get; init; } = true;
 
     public bool ShowNotifications { get; init; } = true;
 

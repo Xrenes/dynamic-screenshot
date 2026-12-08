@@ -23,6 +23,7 @@ namespace DynamicScreenshot.App.Capture;
 internal partial class CaptureOverlayWindow : Window
 {
     private const double BlurRadiusPerUnit = 1.6;
+    private const double ReferenceScreenHeightDip = 1080;
 
     private readonly CaptureCoordinator _coordinator;
     private readonly PixelBuffer _snapshot;
@@ -47,17 +48,6 @@ internal partial class CaptureOverlayWindow : Window
         var bitmap = BitmapInterop.ToBitmapSource(snapshot, opaque: true);
         SharpImage.Source = bitmap;
         BlurImage.Source = bitmap;
-        if (settings.BlurStrength > 0.1)
-        {
-            BlurFx.Radius = settings.BlurStrength * BlurRadiusPerUnit;
-        }
-        else
-        {
-            BlurImage.Effect = null;
-        }
-
-        DimRect.Opacity = settings.DimOpacity;
-        Veil.Visibility = Visibility.Collapsed; // no blur or dimming around the area: the screen stays as it is
         InitializeOutputOptions();
 
         CreateHandles();
@@ -161,6 +151,31 @@ internal partial class CaptureOverlayWindow : Window
         {
             element.Width = width;
             element.Height = height;
+        }
+
+        // Frame lines are sized in physical pixels, whole ones, so they stay crisp and visible on any display:
+        // at least 2 px on a 100% screen (where 1.5 units smeared into a faint line), 3 px on a 200% 4K screen.
+        int linePx = Math.Max(2, (int)Math.Round(1.5 * _scale));
+        SelectionFrame.StrokeThickness = linePx / _scale;
+        SelectionHalo.StrokeThickness = (linePx + 1) / _scale;
+        HoverFrame.StrokeThickness = Math.Max(2, (int)Math.Round(2 * _scale)) / _scale;
+
+        // The blur is sized to the screen, not to pixels: the same setting softens the background by the same share of
+        // the screen on a 1366x768 laptop as on a 4K one. On small, low-density screens it never drops below the base
+        // radius, so the area still stands out clearly.
+        // Blur and dim: chosen for this monitor's resolution and scale, unless the user set them in Settings.
+        var look = _settings.LookFor(_snapshot.Height, _scale);
+        DimRect.Opacity = look.DimOpacity;
+        if (look.BlurStrength <= 0.1)
+        {
+            BlurImage.Effect = null;
+        }
+        else
+        {
+            double screenHeightDip = _snapshot.Height / _scale;
+            double fit = Math.Max(1.0, screenHeightDip / ReferenceScreenHeightDip);
+            BlurFx.Radius = look.BlurStrength * BlurRadiusPerUnit * fit;
+            BlurImage.Effect = BlurFx;
         }
 
         // Drawings live in screen pixels, like the selection; the layer shows them at this window's scale.

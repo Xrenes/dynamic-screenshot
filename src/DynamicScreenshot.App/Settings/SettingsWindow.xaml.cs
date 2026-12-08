@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using DynamicScreenshot.App.Capture;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Export;
@@ -22,6 +23,9 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
     private HotkeyGesture _hotkey;
     private string _folder;
     private bool _recording;
+    private bool _autoLook;
+    private double _shownBlur;
+    private double _shownDim;
 
     internal SettingsWindow(ISettingsHost host)
     {
@@ -80,8 +84,14 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
         ShowEditorInTaskbar.IsChecked = settings.ShowEditorInTaskbar;
         StartWithWindows.IsChecked = settings.LaunchAtStartup;
         ShowNotifications.IsChecked = settings.ShowNotifications;
-        BlurSlider.Value = settings.BlurStrength;
-        DimSlider.Value = Math.Round(settings.DimOpacity * 100);
+        // Automatic blur/dim shows what this screen gets; moving a slider makes it the user's own choice.
+        _autoLook = settings.AutoOverlayLook;
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var look = settings.LookFor((int)Math.Round(SystemParameters.PrimaryScreenHeight * scale), scale);
+        _shownBlur = look.BlurStrength;
+        _shownDim = Math.Round(look.DimOpacity * 100);
+        BlurSlider.Value = _shownBlur;
+        DimSlider.Value = _shownDim;
         CopyOnCapture.IsChecked = settings.CopyToClipboardOnCapture;
         FolderBox.Text = SettingsStore.ResolveSaveFolder(settings);
         FormatPng.IsChecked = settings.DefaultFormat == ExportFormat.Png;
@@ -245,10 +255,15 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
             return; // called while the window is still being built
         }
 
-        BlurValue.Text = BlurSlider.Value < 0.5 ? "Off" : $"{Math.Round(BlurSlider.Value)}";
-        DimValue.Text = $"{Math.Round(DimSlider.Value)}%";
+        string auto = IsLookAutomatic ? " (auto)" : string.Empty;
+        BlurValue.Text = (BlurSlider.Value < 0.5 ? "Off" : $"{Math.Round(BlurSlider.Value)}") + auto;
+        DimValue.Text = $"{Math.Round(DimSlider.Value)}%" + auto;
         QualityValue.Text = $"{Math.Round(QualitySlider.Value)}%";
     }
+
+    /// <summary>Still automatic: it was, and neither slider has been moved off the value shown for this screen.</summary>
+    private bool IsLookAutomatic =>
+        _autoLook && Math.Round(BlurSlider.Value) == Math.Round(_shownBlur) && Math.Round(DimSlider.Value) == _shownDim;
 
     private void OnRestoreDefaults(object sender, RoutedEventArgs e)
     {
@@ -277,8 +292,9 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
             ShowEditorInTaskbar = ShowEditorInTaskbar.IsChecked == true,
             LaunchAtStartup = StartWithWindows.IsChecked == true,
             ShowNotifications = ShowNotifications.IsChecked == true,
-            BlurStrength = Math.Round(BlurSlider.Value),
-            DimOpacity = Math.Round(DimSlider.Value) / 100,
+            AutoOverlayLook = IsLookAutomatic,
+            BlurStrength = IsLookAutomatic ? _host.Settings.BlurStrength : Math.Round(BlurSlider.Value),
+            DimOpacity = IsLookAutomatic ? _host.Settings.DimOpacity : Math.Round(DimSlider.Value) / 100,
             CopyToClipboardOnCapture = CopyOnCapture.IsChecked == true,
             SaveFolder = _folder,
             DefaultFormat = FormatJpeg.IsChecked == true ? ExportFormat.Jpeg : FormatPdf.IsChecked == true ? ExportFormat.Pdf : ExportFormat.Png,
