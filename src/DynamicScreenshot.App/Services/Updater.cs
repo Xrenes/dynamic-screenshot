@@ -22,6 +22,7 @@ internal static class Updater
     public const string Repository = "Xrenes/dynamic-screenshot";
     public static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
     private static readonly Uri LatestRelease = new($"https://api.github.com/repos/{Repository}/releases/latest");
+    private static readonly string DownloadPrefix = $"https://github.com/{Repository}/releases/download/";
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(20);
     private static readonly string StatePath = Path.Combine(AppPaths.DataDirectory, "updates.json");
     private static readonly string DownloadFolder = Path.Combine(Path.GetTempPath(), "DynamicScreenshot-update");
@@ -68,8 +69,19 @@ internal static class Updater
     /// <summary>Don't offer this release again automatically (Check for updates still shows it).</summary>
     public static void Skip(ReleaseInfo release) => SaveState(LoadState() with { SkippedTag = release.Tag });
 
-    /// <summary>The download that fits how this copy was installed, or null if the release has none.</summary>
-    public static ReleaseAsset? AssetFor(ReleaseInfo release) => IsInstalledCopy ? release.Installer : release.Portable;
+    /// <summary>
+    /// The download that fits how this copy was installed, or null when there is none the app may install itself:
+    /// it must be a release file of this repository on GitHub and come with GitHub's SHA-256, which the download is
+    /// checked against before anything runs. Otherwise the window offers the download page instead.
+    /// </summary>
+    public static ReleaseAsset? AssetFor(ReleaseInfo release)
+    {
+        var asset = IsInstalledCopy ? release.Installer : release.Portable;
+        return asset is { Sha256: not null } && asset.Url.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase)
+            && !asset.Url.Contains("..", StringComparison.Ordinal)
+            ? asset
+            : null;
+    }
 
     /// <summary>Downloads to a temporary folder, reporting the bytes received, and returns the file's path.</summary>
     public static async Task<string> DownloadAsync(ReleaseAsset asset, IProgress<DownloadProgress> progress, CancellationToken cancel)
@@ -83,12 +95,14 @@ internal static class Updater
             long total = response.Content.Headers.ContentLength ?? asset.Size;
             await using var source = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
             await using var file = File.Create(partial);
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
             var buffer = new byte[81920];
             long received = 0;
             int read;
             while ((read = await source.ReadAsync(buffer, cancel).ConfigureAwait(false)) > 0)
             {
                 await file.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, read);
                 received += read;
                 progress.Report(new DownloadProgress(received, total));
             }
@@ -96,6 +110,15 @@ internal static class Updater
             if (asset.Size > 0 && received != asset.Size)
             {
                 throw new IOException($"The download was incomplete ({received} of {asset.Size} bytes).");
+            }
+
+            string actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+            if (!string.Equals(actual, asset.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                file.Close();
+                File.Delete(partial);
+                Log.Warn($"Update download {asset.Name} failed its check: SHA-256 {actual}, expected {asset.Sha256}.");
+                throw new IOException("The downloaded file didn't match the published one, so it was not installed.");
             }
         }
 

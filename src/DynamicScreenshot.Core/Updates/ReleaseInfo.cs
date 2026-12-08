@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace DynamicScreenshot.Core.Updates;
 
-/// <summary>A downloadable file attached to a release.</summary>
-public sealed record ReleaseAsset(string Name, string Url, long Size);
+/// <summary>A downloadable file attached to a release, with GitHub's SHA-256 of it (lowercase hex) when given.</summary>
+public sealed record ReleaseAsset(string Name, string Url, long Size, string? Sha256 = null);
 
 /// <summary>A published release of the app, as GitHub's "latest release" API describes it.</summary>
 public sealed record ReleaseInfo(
@@ -47,13 +47,16 @@ public sealed record ReleaseInfo(
                     }
 
                     long size = asset.TryGetProperty("size", out var s) && s.TryGetInt64(out long n) ? n : 0;
+                    string digest = Text(asset, "digest");
+                    string? sha256 = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+                        && digest.Length == 71 && digest[7..].All(Uri.IsHexDigit) ? digest[7..].ToLowerInvariant() : null;
                     if (name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
                     {
-                        installer ??= new ReleaseAsset(name, url, size);
+                        installer ??= new ReleaseAsset(name, url, size, sha256);
                     }
                     else if (name.EndsWith("-portable.exe", StringComparison.OrdinalIgnoreCase))
                     {
-                        portable ??= new ReleaseAsset(name, url, size);
+                        portable ??= new ReleaseAsset(name, url, size, sha256);
                     }
                 }
             }

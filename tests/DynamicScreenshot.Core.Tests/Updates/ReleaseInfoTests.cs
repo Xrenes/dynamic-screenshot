@@ -15,7 +15,7 @@ public sealed class ReleaseInfoTests
           "body": "## What's new\r\n- Faster stitching",
           "assets": [
             { "name": "DynamicScreenshot-1.2.0-portable.exe", "size": 100, "browser_download_url": "https://example.test/p.exe" },
-            { "name": "DynamicScreenshot-1.2.0-setup.msi", "size": 90, "browser_download_url": "https://example.test/s.msi" },
+            { "name": "DynamicScreenshot-1.2.0-setup.msi", "size": 90, "digest": "sha256:1F585BE64AACE12D31C8E2FE64182127A7CF4CFE6A2469036639A93A9E5BF62A", "browser_download_url": "https://example.test/s.msi" },
             { "name": "DynamicScreenshot-1.2.0-setup.wixpdb", "size": 1, "browser_download_url": "https://example.test/x" }
           ]
         }
@@ -31,6 +31,8 @@ public sealed class ReleaseInfoTests
         Assert.Equal("## What's new\n- Faster stitching", release.Notes);
         Assert.Equal("https://example.test/s.msi", release.Installer?.Url);
         Assert.Equal(90, release.Installer?.Size);
+        Assert.Equal("1f585be64aace12d31c8e2fe64182127a7cf4cfe6a2469036639a93a9e5bf62a", release.Installer?.Sha256);
+        Assert.Null(release.Portable?.Sha256); // no digest given
         Assert.Equal("https://example.test/p.exe", release.Portable?.Url);
         Assert.Equal(new DateTimeOffset(2026, 12, 5, 5, 6, 27, TimeSpan.Zero), release.PublishedAt);
     }
