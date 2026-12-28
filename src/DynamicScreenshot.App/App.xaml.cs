@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Threading;
 using DynamicScreenshot.App.Diagnostics;
 using DynamicScreenshot.App.Interop;
@@ -26,6 +26,13 @@ public partial class App : Application
         RegisterExceptionHandlers();
         Log.PruneOldFiles();
         var arguments = AppArguments.Parse(e.Args);
+
+        if (arguments.ReleasePrintScreen)
+        {
+            AppHost.ReleasePrintScreen();
+            Shutdown(0);
+            return;
+        }
 
         if (arguments.FixtureFile is { } areaFile)
         {
@@ -96,7 +103,7 @@ public partial class App : Application
             _instanceMutex.Dispose();
         }
 
-        Log.Info($"Dynamic Screenshot exited (code {e.ApplicationExitCode}).");
+        Log.Info($"QShot exited (code {e.ApplicationExitCode}).");
         base.OnExit(e);
     }
 

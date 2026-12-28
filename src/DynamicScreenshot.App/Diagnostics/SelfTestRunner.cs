@@ -43,6 +43,13 @@ internal static class SelfTestRunner
             results.Add(await RunCaseAsync(name, test));
         }
 
+        if (arguments.WebsitePictures)
+        {
+            // Pictures for the landing page, not a test: real input on QRARG's public website, so it runs only when asked for.
+            await Run("Pictures: QShot on the QRARG website, for the landing page", () => UiFlowTests.WebsitePicturesAsync(folder));
+            return FinishRun(folder, results);
+        }
+
         await Run("Scrolling capture — vertical (sticky header + scrollbar)", async () =>
         {
             var (passed, details, image) = await CaptureFixtureAsync(horizontal: false, folder);
@@ -67,11 +74,15 @@ internal static class SelfTestRunner
         if (arguments.UiTests)
         {
             await Run("UI: global hotkey Alt + S", UiFlowTests.HotkeyAsync);
+            await Run("UI: Print Screen as the default screenshot app", UiFlowTests.PrintScreenAsync);
             await Run("UI: capture overlay — Lightshot select, resize, draw, Esc and finish", () => UiFlowTests.OverlaySelectionAsync(folder));
+            await Run("UI: capture overlay — recolor drawn marks, and the color picker", () => UiFlowTests.OverlayRecolorAsync(folder));
             await Run("UI: capture overlay — magnifier while adjusting, and the wheel sizing tools, text and marks", () => UiFlowTests.OverlayMagnifierAndWheelAsync(folder));
             await Run("UI: capture overlay — drawing tools pause while scrolling and come back", () => UiFlowTests.OverlayToolsPauseAsync(folder));
             await Run("UI: capture overlay — scroll capture of another app", () => UiFlowTests.OverlayScrollCaptureAsync(folder));
             await Run("UI: capture overlay — direction buttons and keys start and stop the scrolling capture", () => UiFlowTests.OverlayDirectionsAsync(folder));
+            await Run("UI: capture overlay — start and stop marks keep exactly the part between them", () => UiFlowTests.OverlayStartStopAsync(folder));
+            await Run("UI: capture overlay — sideways start and stop marks", () => UiFlowTests.OverlayStartStopSidewaysAsync(folder));
             await Run("UI: capture overlay — drawing in the middle of a scrolling capture lands on its content", () => UiFlowTests.OverlayDrawMidCaptureAsync(folder));
             if (arguments.IncludeBrowser)
             {
@@ -79,12 +90,15 @@ internal static class SelfTestRunner
                 await Run("UI: capture overlay — directions on an Edge web page, which can't scroll sideways", () => UiFlowTests.OverlayEdgeDirectionsAsync(folder));
             }
 
-            await Run("UI: editor tools and options", () => UiFlowTests.EditorAsync(folder));
             await Run("UI: settings window", () => UiFlowTests.SettingsAsync(folder));
-            await Run("UI: tray icon, no taskbar button, minimize to tray", () => UiFlowTests.TrayAsync(folder));
-            await Run("UI: loading card for a big screenshot (open, save PDF with text)", () => UiFlowTests.LoadingAsync(folder));
+            await Run("UI: tray icon opens Settings, no taskbar button", () => UiFlowTests.TrayAsync(folder));
         }
 
+        return FinishRun(folder, results);
+    }
+
+    private static int FinishRun(string folder, List<SelfTestResult> results)
+    {
         string report = WriteReport(folder, results);
         Log.Info($"Self-test finished: {results.Count(r => r.Passed)}/{results.Count} passed. Report: {report}");
         return results.All(r => r.Passed) ? 0 : 1;
@@ -280,7 +294,7 @@ internal static class SelfTestRunner
     private static string WriteReport(string folder, IReadOnlyList<SelfTestResult> results)
     {
         var report = new StringBuilder();
-        report.AppendLine("# Dynamic Screenshot — self-test report");
+        report.AppendLine("# QShot — self-test report");
         report.AppendLine();
         report.AppendLine(CultureInfo.InvariantCulture, $"Run: {DateTime.Now:yyyy-MM-dd HH:mm:ss}  ·  {results.Count(r => r.Passed)}/{results.Count} passed");
         report.AppendLine();

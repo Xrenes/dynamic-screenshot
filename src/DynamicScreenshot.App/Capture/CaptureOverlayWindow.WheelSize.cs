@@ -51,9 +51,9 @@ internal partial class CaptureOverlayWindow
         {
             ResizeTool(info, notches, mouse);
         }
-        else if (_mode == OverlayMode.Selected)
+        else if (_mode == OverlayMode.Selected && _toolInfo is { } other)
         {
-            ShowNote(_toolInfo is { } other ? $"{other.Name} has no size" : "Scrolling is locked: click the lock to scroll", NoteDuration);
+            ShowNote($"{other.Name} has no size", NoteDuration);
         }
     }
 

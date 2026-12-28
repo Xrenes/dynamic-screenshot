@@ -158,7 +158,7 @@ internal partial class UpdateWindow : Window
             current = _installStep;
             _installStep.Set(StepState.Active);
             ProgressTitle.Text = "Installing";
-            ProgressDetail.Text = "Dynamic Screenshot closes now and opens again by itself";
+            ProgressDetail.Text = "QShot closes now and opens again by itself";
             await Task.Delay(InstallPause, _download.Token); // so the step can be seen before the app closes
 
             Log.Info($"Applying update {_release.Tag} from {asset.Name}.");
@@ -323,7 +323,7 @@ internal partial class UpdateWindow : Window
         }
     }
 
-    /// <summary>The release's title, or "Dynamic Screenshot 1.2.0" when the title is only the tag.</summary>
+    /// <summary>The release's title, or "QShot 1.2.0" when the title is only the tag.</summary>
     private static string DisplayTitle(ReleaseInfo release)
     {
         string title = release.Title.Trim();

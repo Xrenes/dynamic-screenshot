@@ -1,29 +1,31 @@
+using System.IO;
 using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
 namespace DynamicScreenshot.App.Services;
 
-/// <summary>A window the tray menu can bring back (an open editor).</summary>
-internal sealed record TrayMenuEntry(string Text, Action Open);
-
 /// <summary>
 /// The notification-area icon (the app's only presence outside its windows), its dark context menu and
 /// balloon notifications. A left-click raises <see cref="Clicked"/>; the owner decides what it does.
+/// The icon follows the taskbar: the white logo on a dark taskbar, the red one on a light taskbar,
+/// and it swaps by itself when Windows changes between dark and light mode.
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
+    private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
     private readonly WinForms.NotifyIcon _icon;
     private readonly WinForms.ContextMenuStrip _menu;
     private readonly WinForms.ToolStripMenuItem _captureItem;
-    private readonly WinForms.ToolStripSeparator _windowsSeparator = new();
-    private readonly List<WinForms.ToolStripItem> _windowItems = [];
-    private readonly Func<IReadOnlyList<TrayMenuEntry>> _windowEntries;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private Action? _balloonAction;
+    private bool _disposed;
 
-    public TrayIcon(Func<IReadOnlyList<TrayMenuEntry>> windowEntries)
+    public TrayIcon()
     {
-        _windowEntries = windowEntries ?? throw new ArgumentNullException(nameof(windowEntries));
         var font = new Drawing.Font("Segoe UI", 9.5f);
         _menu = new WinForms.ContextMenuStrip
         {
@@ -39,16 +41,14 @@ internal sealed class TrayIcon : IDisposable
         _captureItem.Font = new Drawing.Font(font, Drawing.FontStyle.Bold);
         AddItem("Settings…", (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
         AddItem("Open screenshots folder", (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
-        _menu.Items.Add(_windowsSeparator); // open editors are listed after this separator
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         AddItem("Check for updates", (_, _) => UpdateCheckRequested?.Invoke(this, EventArgs.Empty));
         AddItem("Exit", (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
-        _menu.Opening += (_, _) => RefreshWindowItems();
-        RefreshWindowItems();
 
+        ShowsRedIcon = TaskbarIsLight();
         _icon = new WinForms.NotifyIcon
         {
-            Icon = LoadIcon(),
+            Icon = LoadIcon(ShowsRedIcon),
             Text = AppPaths.ProductName,
             ContextMenuStrip = _menu,
             Visible = true,
@@ -66,6 +66,7 @@ internal sealed class TrayIcon : IDisposable
             _balloonAction = null;
             action?.Invoke();
         };
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged; // Windows broadcasts this when dark/light mode changes
     }
 
     /// <summary>Left-click on the icon.</summary>
@@ -81,6 +82,38 @@ internal sealed class TrayIcon : IDisposable
 
     public event EventHandler? UpdateCheckRequested;
 
+    /// <summary>True while the red logo shows (the taskbar is light); false for the white logo on a dark taskbar.</summary>
+    internal bool ShowsRedIcon { get; private set; }
+
+    /// <summary>True when Windows mode is Light, so the taskbar is light. Missing value: the taskbar is dark, as on older Windows.</summary>
+    internal static bool TaskbarIsLight()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(PersonalizeKey);
+            return key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Shows the logo that stands out on this taskbar: red on a light one, white on a dark one.</summary>
+    internal void ShowIconFor(bool lightTaskbar)
+    {
+        if (_disposed || lightTaskbar == ShowsRedIcon)
+        {
+            return;
+        }
+
+        var previous = _icon.Icon;
+        _icon.Icon = LoadIcon(lightTaskbar);
+        previous?.Dispose();
+        ShowsRedIcon = lightTaskbar;
+        Log.Info(lightTaskbar ? "The taskbar is light: the tray shows the red logo." : "The taskbar is dark: the tray shows the white logo.");
+    }
+
     public void SetHotkeyText(string? hotkey)
     {
         _captureItem.ShortcutKeyDisplayString = hotkey ?? "no shortcut";
@@ -95,30 +128,23 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _icon.Visible = false;
+        _icon.Icon?.Dispose();
         _icon.Dispose();
         _menu.Dispose();
     }
 
-    /// <summary>Lists the open editors (the menu is the way back to an editor hidden in the tray).</summary>
-    private void RefreshWindowItems()
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        foreach (var item in _windowItems)
-        {
-            _menu.Items.Remove(item);
-            item.Dispose();
-        }
-
-        _windowItems.Clear();
-        var entries = _windowEntries();
-        _windowsSeparator.Available = entries.Count > 0;
-        int index = _menu.Items.IndexOf(_windowsSeparator) + 1;
-        foreach (var entry in entries)
-        {
-            var item = new WinForms.ToolStripMenuItem(entry.Text, null, (_, _) => entry.Open()) { Padding = new WinForms.Padding(4, 3, 4, 3) };
-            _menu.Items.Insert(index++, item);
-            _windowItems.Add(item);
-        }
+        // Any setting change can mean a new mode; reading one registry value is cheap, and nothing changes if the mode did not.
+        _dispatcher.BeginInvoke(() => ShowIconFor(TaskbarIsLight()));
     }
 
     private WinForms.ToolStripMenuItem AddItem(string text, EventHandler onClick)
@@ -128,10 +154,11 @@ internal sealed class TrayIcon : IDisposable
         return item;
     }
 
-    private static Drawing.Icon LoadIcon()
+    private static Drawing.Icon LoadIcon(bool red)
     {
-        var resource = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/AppIcon.ico"))
-            ?? throw new InvalidOperationException("The app icon resource is missing.");
+        var name = red ? "TrayRed.ico" : "TrayWhite.ico";
+        var resource = Application.GetResourceStream(new Uri($"pack://application:,,,/Assets/{name}"))
+            ?? throw new InvalidOperationException($"The tray icon resource {name} is missing.");
         using var stream = resource.Stream;
         return new Drawing.Icon(stream, WinForms.SystemInformation.SmallIconSize);
     }

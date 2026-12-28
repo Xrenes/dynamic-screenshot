@@ -67,6 +67,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private readonly StitchAxis _axis;
     private readonly IntPtr _target;
     private readonly IntPtr _root;
+    private readonly PixelBuffer? _firstView;
     private readonly Thread _thread;
     private readonly object _gate = new();
     private readonly AutoResetEvent _wake = new(false);
@@ -78,10 +79,12 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private ScrollDirection _driveDirection;
     private double _driveSpeed;
     private bool _paused;
+    private CaptureMarks _marks; // set before _stopRequested, read after it
     private volatile bool _stopRequested;
     private volatile bool _cancelRequested;
     private volatile bool _hasScrolled;
     private volatile bool _crossMotion;
+    private volatile bool _keptFirstView = true;
     private int _previewStart;
     private double _previewScale = 1;
 
@@ -99,7 +102,10 @@ internal sealed class ScrollCaptureEngine : IDisposable
     private string _message = "Starting…";
     private string _lastPublishedKey = string.Empty;
 
-    public ScrollCaptureEngine(PixelRect area, StitchAxis axis, IntPtr target, IntPtr root)
+    /// <param name="firstView">
+    /// The area as it looked before the page moved this way, to begin the screenshot with (null: as it looks now).
+    /// </param>
+    public ScrollCaptureEngine(PixelRect area, StitchAxis axis, IntPtr target, IntPtr root, PixelBuffer? firstView = null)
     {
         if (area.Width < 16 || area.Height < 16)
         {
@@ -108,6 +114,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
 
         _area = area;
         _axis = axis;
+        _firstView = firstView;
         _target = target;
         _root = root == IntPtr.Zero ? target : root;
         _thread = new Thread(Run) { IsBackground = true, Name = "Scrolling capture" };
@@ -125,6 +132,9 @@ internal sealed class ScrollCaptureEngine : IDisposable
 
     /// <summary>True once the screenshot has grown beyond the first frame.</summary>
     public bool HasScrolled => _hasScrolled;
+
+    /// <summary>False when the page had moved too far from the first view given, so the capture began with a new one.</summary>
+    public bool KeptFirstView => _keptFirstView;
 
     public void Start() => _thread.Start();
 
@@ -186,8 +196,10 @@ internal sealed class ScrollCaptureEngine : IDisposable
     }
 
     /// <summary>Stops and returns the stitched screenshot (or null if nothing could be captured).</summary>
-    public Task<StitchedCapture?> FinishAsync()
+    /// <param name="marks">The stamped start and stop: only what is between them is kept.</param>
+    public Task<StitchedCapture?> FinishAsync(CaptureMarks marks = default)
     {
+        _marks = marks;
         _stopRequested = true;
         _wake.Set();
         if (!_thread.IsAlive && !_result.Task.IsCompleted)
@@ -223,9 +235,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
         {
             Thread.Sleep(StartupDelayMs); // let Windows apply the overlay's live-capture hole
             using var grabber = new RegionGrabber(_area.Width, _area.Height);
-            var first = Grab(grabber);
-            _session = new StitchSession(first, _axis);
-            _lastFrame = first;
+            Begin(grabber);
             SetStatus(EngineStatus.Watching, IdleMessage);
             Publish(force: true);
 
@@ -255,7 +265,7 @@ internal sealed class ScrollCaptureEngine : IDisposable
             }
 
             AbsorbFinalChange(grabber);
-            _result.TrySetResult(new StitchedCapture(_session.Compose(), _session.FirstFramePlacement));
+            _result.TrySetResult(Compose(_session!));
         }
         catch (Exception ex)
         {
@@ -265,6 +275,31 @@ internal sealed class ScrollCaptureEngine : IDisposable
             Publish(force: true);
             _result.TrySetResult(_cancelRequested ? null : TryCompose());
         }
+    }
+
+    /// <summary>Starts from how the area looks now, or from the view before it moved when the two line up.</summary>
+    private void Begin(RegionGrabber grabber)
+    {
+        var now = Grab(grabber);
+        if (_firstView is { } first && !now.ContentEquals(first))
+        {
+            now = WaitForStable(grabber, now);
+            _session = new StitchSession(first, _axis);
+            var update = _session.AddFrame(now);
+            if (update.LinesAdded > 0)
+            {
+                MarkGrowth(update);
+            }
+
+            _keptFirstView = update.Aligned || update.Kind == StitchUpdateKind.NoMovement || ChangedRowFraction(first, now) <= SmallChangeFraction;
+        }
+
+        if (_session is null || !_keptFirstView)
+        {
+            _session = new StitchSession(now, _axis);
+        }
+
+        _lastFrame = now;
     }
 
     private ScrollCommand? TakeCommand(out bool paused)
@@ -727,11 +762,17 @@ internal sealed class ScrollCaptureEngine : IDisposable
         return BitmapInterop.ToBitmapSource(small, opaque: true);
     }
 
+    private StitchedCapture Compose(StitchSession session)
+    {
+        var (image, placement) = session.ComposeBetween(_marks);
+        return new StitchedCapture(image, placement);
+    }
+
     private StitchedCapture? TryCompose()
     {
         try
         {
-            return _session is { } session ? new StitchedCapture(session.Compose(), session.FirstFramePlacement) : null;
+            return _session is { } session ? Compose(session) : null;
         }
         catch (OutOfMemoryException ex)
         {

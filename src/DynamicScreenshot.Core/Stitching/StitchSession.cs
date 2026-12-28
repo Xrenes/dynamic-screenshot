@@ -48,6 +48,8 @@ public sealed record StitchSessionOptions
 /// Works in a "canonical" vertical space; horizontal sessions transpose frames on the way in and out.
 /// Content is tracked in content coordinates, so the view may scroll forward, backward, or pause,
 /// and only rows never seen before are added. Sticky header/footer rows are kept once.
+/// Rows revealed a moment ago are taken again from the next frames while they are still in the lower half of the
+/// view: pages that fade content in as it scrolls into view show it complete only after it has appeared.
 /// </summary>
 public sealed class StitchSession
 {
@@ -69,6 +71,7 @@ public sealed class StitchSession
     private int _contentStart;
     private int _contentEnd;
     private int _contentLines;
+    private int _belowLines;
     private int _leadingTrim;
     private int _trailingTrim;
     private int _firstHeaderLines;
@@ -261,6 +264,20 @@ public sealed class StitchSession
 
     public PixelBuffer Compose() => ComposeRange(0, OutputLength);
 
+    /// <summary>Composes exactly what is between the marks. Also returns where the first frame ended up in it.</summary>
+    public (PixelBuffer Image, FramePlacement Placement) ComposeBetween(CaptureMarks marks)
+    {
+        var whole = FirstFramePlacement;
+        var (from, to) = marks.Within(BodyShift, OutputLength);
+        if (to <= from || (from == 0 && to == OutputLength))
+        {
+            return (Compose(), whole);
+        }
+
+        var placement = whole with { BodyShift = whole.BodyShift - from, FooterShift = whole.FooterShift - from };
+        return (ComposeRange(from, to - from), from == 0 ? placement : placement with { HeaderLines = 0 });
+    }
+
     /// <summary>Composes only the last <paramref name="maxLines"/> lines (the growing edge), for previews.</summary>
     public PixelBuffer ComposeTail(int maxLines)
     {
@@ -316,8 +333,13 @@ public sealed class StitchSession
 
             if (count > 0)
             {
-                _below.Add(frame.CropRows(from, count));
-                _contentLines += count;
+                // The rows captured last were at the edge of the view a moment ago, where content that fades or
+                // slides in on scrolling may not have finished appearing: take them again from this newer frame.
+                int retake = Math.Min(from - top, Math.Min(FrameLength / 2, _belowLines));
+                DropLastRows(retake);
+                _below.Add(frame.CropRows(from - retake, count + retake));
+                _belowLines += count + retake;
+                _contentLines += count + retake;
             }
 
             _contentEnd = offset + bottom;
@@ -361,9 +383,32 @@ public sealed class StitchSession
         _contentStart = header;
         _contentEnd = FrameLength - footer;
         _contentLines = body;
+        _belowLines = body;
         _firstHeaderLines = header;
         _firstFooterLines = footer;
         _initialized = true;
+    }
+
+    /// <summary>Removes the last <paramref name="rows"/> captured rows below the first frame's start (to take them again).</summary>
+    private void DropLastRows(int rows)
+    {
+        while (rows > 0 && _below.Count > 0)
+        {
+            var last = _below[^1];
+            int drop = Math.Min(rows, last.Height);
+            if (drop == last.Height)
+            {
+                _below.RemoveAt(_below.Count - 1);
+            }
+            else
+            {
+                _below[^1] = last.CropRows(0, last.Height - drop);
+            }
+
+            rows -= drop;
+            _belowLines -= drop;
+            _contentLines -= drop;
+        }
     }
 
     private IEnumerable<PixelBuffer> OrderedParts()

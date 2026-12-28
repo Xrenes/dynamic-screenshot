@@ -11,7 +11,8 @@ namespace DynamicScreenshot.App.Diagnostics;
 
 /// <summary>
 /// Opens a long marker page in Microsoft Edge (isolated temporary profile), scroll-captures its page area
-/// with the real engine, verifies every row, then closes Edge and removes the profile.
+/// with the real engine, verifies every row, then closes Edge and removes the profile. It also opens public
+/// pages for the landing page's pictures (<see cref="RunOnWebPageAsync"/>).
 /// </summary>
 internal static class BrowserFixture
 {
@@ -58,7 +59,7 @@ internal static class BrowserFixture
         using var process = StartEdge(edge, profile, page);
         try
         {
-            var window = await WaitForWindowAsync(WindowTitle, TimeSpan.FromSeconds(30));
+            var window = await WaitForWindowAsync(process, WindowTitle, TimeSpan.FromSeconds(30));
             if (window == IntPtr.Zero)
             {
                 return (false, "The Edge window did not appear within 30 seconds.");
@@ -78,6 +79,119 @@ internal static class BrowserFixture
         {
             Close(process, profile);
         }
+    }
+
+    /// <summary>
+    /// Opens a public web page in a maximized Edge app window (no tabs or address bar; an isolated, temporary profile),
+    /// waits until the page is drawn and stops changing, and hands its page area and window to <paramref name="work"/>.
+    /// </summary>
+    public static async Task<(bool Passed, string Details)> RunOnWebPageAsync(string folder, string url, string titleFragment, Func<PixelRect, IntPtr, Task<(bool Passed, string Details)>> work)
+    {
+        string? edge = FindEdge();
+        if (edge is null)
+        {
+            return (false, "Microsoft Edge is not installed.");
+        }
+
+        string profile = Path.Combine(folder, "edge-profile-pictures");
+        var start = new ProcessStartInfo(edge) { UseShellExecute = false };
+        foreach (var argument in new[]
+                 {
+                     $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+                     "--disable-sync", "--start-maximized", $"--app={url}",
+                 })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Edge did not start.");
+        try
+        {
+            var window = await WaitForWindowAsync(process, titleFragment, TimeSpan.FromSeconds(30));
+            if (window == IntPtr.Zero)
+            {
+                return (false, $"No Edge window titled '{titleFragment}' appeared within 30 seconds.");
+            }
+
+            await Task.Delay(1500);
+            await BringToFrontAsync(window); // always on top, so the pictures show this page, never the user's windows
+            var bounds = WindowLocator.GetVisibleBounds(window);
+            var panel = WindowLocator.Snapshot()
+                .CandidatesAt(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2))
+                .FirstOrDefault(c => !c.IsTopLevel && c.Root == window);
+            var page = panel?.Bounds ?? PixelRect.FromEdges(bounds.X + 8, bounds.Y + 40, bounds.Right - 8, bounds.Bottom - 8);
+            if (!await WaitForStillAsync(page, TimeSpan.FromSeconds(25)))
+            {
+                return (false, $"The page at {url} did not finish drawing within 25 seconds.");
+            }
+
+            return await work(page, window);
+        }
+        finally
+        {
+            Close(process, profile);
+        }
+    }
+
+    /// <summary>Waits until the area shows a page (not one flat color) that looks the same twice in a row.</summary>
+    private static async Task<bool> WaitForStillAsync(PixelRect area, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        PixelBuffer? last = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            var now = ScreenCapture.Capture(area);
+            if (last is not null && !IsFlat(now) && ChangedShare(last, now) < 0.002)
+            {
+                return true;
+            }
+
+            last = now;
+            await Task.Delay(800);
+        }
+
+        return false;
+    }
+
+    private static bool IsFlat(PixelBuffer image)
+    {
+        int first = image.GetPixel(0, 0);
+        for (int y = 0; y < image.Height; y += 9)
+        {
+            for (int x = 0; x < image.Width; x += 9)
+            {
+                if (image.GetPixel(x, y) != first)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The share of sampled pixels that differ between two pictures of the same area.</summary>
+    private static double ChangedShare(PixelBuffer a, PixelBuffer b)
+    {
+        if (a.Width != b.Width || a.Height != b.Height)
+        {
+            return 1;
+        }
+
+        int changed = 0, total = 0;
+        for (int y = 0; y < a.Height; y += 5)
+        {
+            for (int x = 0; x < a.Width; x += 5)
+            {
+                total++;
+                if (a.GetPixel(x, y) != b.GetPixel(x, y))
+                {
+                    changed++;
+                }
+            }
+        }
+
+        return total == 0 ? 1 : (double)changed / total;
     }
 
     /// <summary>
@@ -149,7 +263,7 @@ internal static class BrowserFixture
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Edge did not start.");
         try
         {
-            var window = await WaitForWindowAsync(WindowTitle, TimeSpan.FromSeconds(30));
+            var window = await WaitForWindowAsync(process, WindowTitle, TimeSpan.FromSeconds(30));
             if (window == IntPtr.Zero)
             {
                 return (false, "The Edge window did not appear within 30 seconds.");
@@ -253,7 +367,11 @@ internal static class BrowserFixture
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft\Edge\Application\msedge.exe"),
     }.FirstOrDefault(File.Exists);
 
-    private static async Task<IntPtr> WaitForWindowAsync(string titleFragment, TimeSpan timeout)
+    /// <summary>
+    /// Waits for a window of the Edge that was started here (never another browser window that happens to show the same
+    /// title, such as the user's own tab of the same page).
+    /// </summary>
+    private static async Task<IntPtr> WaitForWindowAsync(Process edge, string titleFragment, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -262,7 +380,10 @@ internal static class BrowserFixture
             NativeMethods.EnumWindows(
                 (hwnd, _) =>
                 {
-                    if (NativeMethods.IsWindowVisible(hwnd) && WindowLocator.GetTitle(hwnd).Contains(titleFragment, StringComparison.Ordinal))
+                    if (NativeMethods.IsWindowVisible(hwnd)
+                        && NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner) != 0
+                        && owner == (uint)edge.Id
+                        && WindowLocator.GetTitle(hwnd).Contains(titleFragment, StringComparison.Ordinal))
                     {
                         found = hwnd;
                         return false;

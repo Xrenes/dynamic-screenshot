@@ -9,7 +9,7 @@ using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App.Settings;
 
-/// <summary>The Editor &amp; tools page: which tools the toolbar shows, and the style new annotations start with.</summary>
+/// <summary>The Drawing tools page: which tools the toolbar shows, and the style new annotations start with.</summary>
 internal partial class SettingsWindow
 {
     private const double PreviewMaxFontSize = 40;

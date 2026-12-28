@@ -1,18 +1,18 @@
-﻿<!-- Windows installer for Dynamic Screenshot (WiX 5). Built by tools/package.ps1; installs per user, no admin needed. -->
+﻿<!-- Windows installer for QShot (WiX 5). Built by tools/package.ps1; installs per user, no admin needed. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Dynamic Screenshot"
-           Manufacturer="Dynamic Screenshot"
+  <Package Name="QShot"
+           Manufacturer="QRARG"
            Version="$(Version)"
            UpgradeCode="6C1E3B7A-4F52-4D8B-9A57-2E0B4C9D1F38"
            Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Dynamic Screenshot is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of QShot is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="$(AppIcon)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="Dynamic Screenshot" />
+        <Directory Id="INSTALLFOLDER" Name="QShot" />
       </Directory>
     </StandardDirectory>
 
@@ -27,7 +27,7 @@
 
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcut" Guid="E8B4C0D2-1A63-4F7E-B5D9-3C2A7F18E604">
-        <Shortcut Id="AppShortcut" Name="Dynamic Screenshot" Target="[INSTALLFOLDER]DynamicScreenshot.exe"
+        <Shortcut Id="AppShortcut" Name="QShot" Target="[INSTALLFOLDER]DynamicScreenshot.exe"
                   WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
         <RegistryValue Root="HKCU" Key="Software\Dynamic Screenshot" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
@@ -44,7 +44,12 @@
     <CustomAction Id="LaunchAfterInstall" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]DynamicScreenshot.exe&quot; --tray"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <!-- Uninstalling (not upgrading) gives the Print Screen key back to Windows, if the app had taken it. -->
+    <CustomAction Id="ReleasePrintScreen" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]DynamicScreenshot.exe&quot; --release-printscreen"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="ReleasePrintScreen" After="InstallValidate" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="LaunchAfterInstall" After="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
 

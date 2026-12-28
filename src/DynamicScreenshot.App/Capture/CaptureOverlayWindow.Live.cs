@@ -37,11 +37,17 @@ internal partial class CaptureOverlayWindow
     /// <summary>The tool waiting for the scrolling capture to stop (for the UI tests).</summary>
     internal EditorTool? PausedTool => _pausedTool?.Tool;
 
-    private void StartLive(ScrollDirection direction)
+    /// <param name="firstView">The area before the page moved, when a sideways scroll turned the capture that way.</param>
+    private void StartLive(ScrollDirection direction, DynamicScreenshot.Core.Imaging.PixelBuffer? firstView = null)
     {
         if (_mode is OverlayMode.Live or OverlayMode.Finishing)
         {
             return;
+        }
+
+        if (SpansDisplays)
+        {
+            return; // a scrolling capture stays on one display
         }
 
         if (_selection.Width < MinLiveSize || _selection.Height < MinLiveSize)
@@ -74,7 +80,7 @@ internal partial class CaptureOverlayWindow
 
         var area = ToScreen(_selection);
         var (target, root) = WindowLocator.FindScrollTarget(area.X + (area.Width / 2), area.Y + (area.Height / 2));
-        var engine = new ScrollCaptureEngine(area, _liveAxis, target, root);
+        var engine = new ScrollCaptureEngine(area, _liveAxis, target, root, firstView);
         engine.Updated += snapshot => Dispatcher.InvokeAsync(() =>
         {
             if (ReferenceEquals(engine, _engine))
@@ -91,7 +97,7 @@ internal partial class CaptureOverlayWindow
         NativeMethods.GetWindowThreadProcessId(probe, out uint probeProcess);
         string under = probe == _hwnd
             ? "the overlay itself (hole missing)"
-            : probeProcess == (uint)Environment.ProcessId ? "another Dynamic Screenshot window" : WindowLocator.GetClassName(probe);
+            : probeProcess == (uint)Environment.ProcessId ? "another QShot window" : WindowLocator.GetClassName(probe);
         Log.Info($"Scrolling capture started: {area}, {_liveAxis}, target {WindowLocator.GetClassName(target)} (0x{target:X}), window under scroll point: {under}; paused tool: {_pausedTool?.Name ?? "none"}.");
     }
 
@@ -137,7 +143,13 @@ internal partial class CaptureOverlayWindow
             OnLiveView(snapshot);
         }
 
-        LiveSize.Text = $"{snapshot.Width:N0} × {snapshot.Height:N0} px";
+        if (_engine is { KeptFirstView: false } && _startSpot is not null)
+        {
+            _startSpot = null; // the page jumped too far sideways to know where the start is now
+            SetMark(StampKind.Start, null);
+        }
+
+        TrackMarks(snapshot);
         if (DateTime.UtcNow >= _escapeArmedUntil && DateTime.UtcNow >= _statusHeldUntil)
         {
             LiveStatus.Text = snapshot.Message;
@@ -257,6 +269,11 @@ internal partial class CaptureOverlayWindow
 
     private void HandleLiveEscape()
     {
+        if (PutStampDown())
+        {
+            return; // Esc first puts down a stamp that is being placed
+        }
+
         switch (OverlayInput.ForEscape(InputState))
         {
             case EscapeAction.ReturnToSelection:
@@ -265,6 +282,7 @@ internal partial class CaptureOverlayWindow
             case EscapeAction.ArmDiscard:
                 _escapeArmedUntil = DateTime.UtcNow + EscapeConfirmWindow;
                 LiveStatus.Text = "Press Esc again to discard, or Enter to keep it.";
+                LayoutChrome();
                 break;
             default:
                 _coordinator.Cancel();
@@ -295,6 +313,7 @@ internal partial class CaptureOverlayWindow
             }
         }
 
+        ClearCaptureMarks();
         _mode = OverlayMode.Selected;
         _armedDirection = null;
         _marksWindow?.HideMarks();
@@ -322,8 +341,8 @@ internal partial class CaptureOverlayWindow
     }
 
     /// <param name="trigger">What finished it, for the log.</param>
-    /// <param name="action">What happens to the long screenshot: the editor, or a quick copy, save or print.</param>
-    private async Task FinishLiveAsync(string trigger, CaptureAction action = CaptureAction.Edit, string? savePath = null, CaptureExport? export = null)
+    /// <param name="action">What happens to the long screenshot: copy, save, print or copy its text.</param>
+    private async Task FinishLiveAsync(string trigger, CaptureAction action, string? savePath = null, CaptureExport? export = null)
     {
         if (_engine is not { } engine || _mode == OverlayMode.Finishing)
         {
@@ -340,7 +359,7 @@ internal partial class CaptureOverlayWindow
         LayoutChrome(); // the live preview is gone at once: only the capture bar's progress stays while it is put together
         try
         {
-            var capture = await engine.FinishAsync();
+            var capture = await engine.FinishAsync(_captureMarks);
             if (_closed)
             {
                 return; // cancelled meanwhile (Esc): the overlay is gone and nothing should open
@@ -352,11 +371,9 @@ internal partial class CaptureOverlayWindow
                 return;
             }
 
-            // What was drawn before scrolling moves onto the long screenshot with its content, and the editor picks
-            // up the tool that was in use.
+            // What was drawn before scrolling moves onto the long screenshot with its content,.
             var document = AnnotationTransfer.OntoStitched(Document, _selection, capture.Image, PlacementForMarks(capture.Placement));
-            var start = new EditorStart(_options, _toolInfo?.Tool ?? _pausedTool?.Tool ?? EditorTool.Select);
-            _coordinator.Complete(new CaptureResult(document, action, ToScreen(_selection), start, savePath, export));
+            _coordinator.Complete(new CaptureResult(document, action, ToScreen(_selection), savePath, export));
         }
         catch (Exception ex)
         {

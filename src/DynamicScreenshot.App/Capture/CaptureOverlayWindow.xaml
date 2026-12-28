@@ -3,8 +3,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:DynamicScreenshot.App.Controls"
+        xmlns:capture="clr-namespace:DynamicScreenshot.App.Capture"
         xmlns:editor="clr-namespace:DynamicScreenshot.App.Editor"
-        Title="Dynamic Screenshot — capture"
+        Title="QShot — capture"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
         Background="Black" Cursor="Cross" UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="{StaticResource UiFont}" FontSize="13" Foreground="{StaticResource Brush.Text}"
@@ -18,8 +19,8 @@
             <Image x:Name="LiveFrameImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" Visibility="Collapsed"/>
         </Canvas>
 
-        <!-- Soft blur + dim everywhere except the hovered/selected area (cut out with a clip). -->
-        <Canvas x:Name="Veil" IsHitTestVisible="False">
+        <!-- A light dim (and a blur, if chosen in Settings) around the selected area, once there is one. -->
+        <Canvas x:Name="Veil" IsHitTestVisible="False" Visibility="Collapsed">
             <Image x:Name="BlurImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear">
                 <Image.Effect>
                     <BlurEffect x:Name="BlurFx" Radius="10" KernelType="Gaussian" RenderingBias="Performance"/>
@@ -36,7 +37,7 @@
 
         <Canvas x:Name="ChromeLayer">
             <!-- Smart window / panel suggestion -->
-            <Rectangle x:Name="HoverFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="2" Fill="#145B8CFF" SnapsToDevicePixels="True"
+            <Rectangle x:Name="HoverFrame" Stroke="White" StrokeThickness="2" SnapsToDevicePixels="True"
                        RadiusX="2" RadiusY="2" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Border x:Name="HoverLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal">
@@ -46,15 +47,15 @@
             </Border>
 
             <!-- Selection -->
-            <!-- A dark outline under the accent line keeps the frame visible on light and dark content alike. -->
+            <!-- A dark outline under the white line keeps the frame visible on light and dark content alike. -->
             <Rectangle x:Name="SelectionHalo" Stroke="#99000000" StrokeThickness="3" SnapsToDevicePixels="True"
                        IsHitTestVisible="False" Visibility="Collapsed"/>
-            <Rectangle x:Name="SelectionFrame" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5"
+            <Rectangle x:Name="SelectionFrame" Stroke="White" StrokeThickness="1.5"
                        SnapsToDevicePixels="True" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Canvas x:Name="HandleLayer" IsHitTestVisible="False" Visibility="Collapsed"/>
             <!-- Grab text: the box being dragged over the text to copy -->
             <Rectangle x:Name="GrabBox" Stroke="{StaticResource Brush.Accent}" StrokeThickness="1.5" StrokeDashArray="4 3"
-                       Fill="#2E3B82F6" IsHitTestVisible="False" Visibility="Collapsed"/>
+                       Fill="#2EB3242B" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Border x:Name="SizeLabel" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Visibility="Collapsed">
                 <TextBlock x:Name="SizeText" FontWeight="SemiBold"/>
             </Border>
@@ -72,7 +73,7 @@
                 </DockPanel>
             </Border>
 
-            <!-- Tool bar, standing beside the area (Lightshot's tools first, then Dynamic Screenshot's) -->
+            <!-- Tool bar, standing beside the area (Lightshot's tools first, then QShot's) -->
             <Border x:Name="ToolPanel" Style="{StaticResource OverlayBar}" Visibility="Collapsed">
                 <WrapPanel x:Name="ToolStrip" Orientation="Vertical"/>
             </Border>
@@ -87,11 +88,6 @@
                         <TextBlock x:Name="ScanText" Text="Locked" Margin="4,0,0,0" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </StackPanel>
                 </ToggleButton>
-            </Border>
-
-            <!-- Save and copy options, next to the action bar -->
-            <Border x:Name="OutputCard" Style="{StaticResource FlyoutBorder}" Visibility="Collapsed" Cursor="Arrow">
-                <Border x:Name="OutputHost"/>
             </Border>
 
             <!-- Action bar, lying under the area -->
@@ -130,6 +126,11 @@
                 </StackPanel>
             </Border>
 
+            <!-- Save and share options, next to the action bar (over it in the drawing order) -->
+            <Border x:Name="OutputCard" Style="{StaticResource FlyoutBorder}" Visibility="Collapsed" Cursor="Arrow">
+                <Border x:Name="OutputHost"/>
+            </Border>
+
             <!-- Color, size and style of the active tool, next to the tool bar -->
             <Border x:Name="OptionsCard" Style="{StaticResource FlyoutBorder}" Visibility="Collapsed" Cursor="Arrow">
                 <Border x:Name="OptionsHost"/>
@@ -138,14 +139,32 @@
             <!-- Scrolling capture bar (only while scrolling) -->
             <Border x:Name="Hud" Style="{StaticResource OverlayHud}" Visibility="Collapsed">
                 <StackPanel x:Name="LiveActions" Orientation="Horizontal">
-                    <Grid Width="18" Margin="5,0" VerticalAlignment="Center">
+                    <Grid Width="18" Margin="5,0" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Text, ElementName=LiveStatus}">
                         <Ellipse x:Name="LiveDot" Width="9" Height="9" Fill="{StaticResource Brush.Accent}"/>
                         <controls:Spinner x:Name="FinishSpinner" Width="16" Height="16" Visibility="Collapsed"/>
                     </Grid>
-                    <StackPanel Width="250" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <!-- Never shown: the bar has no text. The dot's color says how it goes, its tooltip says it in words. -->
+                    <StackPanel Visibility="Collapsed">
                         <TextBlock x:Name="LiveSize" FontWeight="SemiBold" Text="Starting…"/>
                         <TextBlock x:Name="LiveStatus" FontSize="11" Foreground="{StaticResource Brush.TextSecondary}"
                                    TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <!-- Start and Stop stamps: pick one, then click the line on the page where the screenshot begins or ends -->
+                    <StackPanel x:Name="StampButtons" Orientation="Horizontal" Margin="0,0,6,0" Visibility="Collapsed">
+                        <ToggleButton x:Name="MarkStartButton" Style="{StaticResource OverlayToolButton}" Width="78" Click="OnMarkStartClick"
+                                      MouseRightButtonUp="OnMarkStartRightClick" AutomationProperties.Name="Start stamp">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:IconGlyph Data="{StaticResource Icon.MarkStamp}" IconSize="17" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MarkStartText" Text="Start" Margin="5,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="MarkStopButton" Style="{StaticResource OverlayToolButton}" Width="78" Click="OnMarkStopClick"
+                                      MouseRightButtonUp="OnMarkStopRightClick" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Stop stamp">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:IconGlyph Data="{StaticResource Icon.MarkStamp}" IconSize="17" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MarkStopText" Text="Stop" Margin="5,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
                     </StackPanel>
                     <Button x:Name="PauseButton" Style="{StaticResource HudButton}" Click="OnPauseClick" ToolTip="Pause / resume (P)" Visibility="Collapsed">
                         <controls:IconGlyph x:Name="PauseIcon" Data="{StaticResource Icon.Pause}" IconSize="18"/>
@@ -196,8 +215,8 @@
 
             <Border x:Name="HintPill" Style="{StaticResource OverlayPill}" IsHitTestVisible="False" Padding="12,6">
                 <StackPanel Orientation="Horizontal">
-                    <controls:IconGlyph Data="{StaticResource Icon.Logo}" IconSize="16" Foreground="{StaticResource Brush.AccentText}"
-                                        VerticalAlignment="Center"/>
+                    <Image Source="/Assets/LogoWhite.png" Width="22" Height="22" VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock x:Name="HintText" Margin="8,0,0,0" VerticalAlignment="Center"
                                Text="Drag to select an area  ·  Click a window or panel  ·  Esc to cancel"/>
                 </StackPanel>

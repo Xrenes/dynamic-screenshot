@@ -9,7 +9,7 @@ internal partial class MessageDialog : Window
 {
     private MessageDialog() => InitializeComponent();
 
-    public static bool Show(Window? owner, string title, string message, string primary, string secondary, bool danger = false)
+    public static bool Show(Window? owner, string title, string message, string primary, string secondary, bool danger = false, bool isQuestion = false)
     {
         var dialog = new MessageDialog();
         if (owner is { IsVisible: true })
@@ -19,12 +19,19 @@ internal partial class MessageDialog : Window
         else
         {
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.Topmost = true; // nothing of ours is in front, so it could open behind other windows
         }
 
         dialog.TitleText.Text = title;
         dialog.MessageText.Text = message;
         dialog.PrimaryButton.Content = primary;
         dialog.SecondaryButton.Content = secondary;
+        if (isQuestion)
+        {
+            dialog.TitleIcon.Data = (Geometry)dialog.FindResource("Icon.Logo");
+            dialog.TitleIcon.Foreground = (Brush)dialog.FindResource("Brush.AccentText");
+        }
+
         if (danger)
         {
             dialog.PrimaryButton.Background = (Brush)dialog.FindResource("Brush.Danger");

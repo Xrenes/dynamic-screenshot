@@ -50,8 +50,8 @@ internal partial class CaptureOverlayWindow
                 Width = HandleSize,
                 Height = HandleSize,
                 CornerRadius = new CornerRadius(HandleSize / 2),
-                Background = Brushes.White,
-                BorderBrush = (Brush)FindResource("Brush.Accent"),
+                Background = (Brush)FindResource("Brush.Accent"), // red measuring dots on the white frame
+                BorderBrush = Brushes.White,
                 BorderThickness = new Thickness(2),
             };
             _handles.Add(handle);
@@ -82,9 +82,11 @@ internal partial class CaptureOverlayWindow
         _liveToolsShown = liveTools;
 
         LayoutHint();
-        SelectionFrame.Visibility = Show(hasSelection);
+        bool fullScreen = OffersFullScreen;
+        bool shared = _sharedArea is { IsEmpty: false } && _selectedElsewhere;
+        SelectionFrame.Visibility = Show(hasSelection || fullScreen || shared);
         SelectionHalo.Visibility = Show(hasSelection);
-        SizeLabel.Visibility = Show(hasSelection && !showHud);
+        SizeLabel.Visibility = Show(hasSelection && _mode is OverlayMode.Drawing or OverlayMode.Moving or OverlayMode.Resizing);
         HandleLayer.Visibility = Show(adjusting && !suspended); // the area can't be moved or resized mid-capture
         ToolPanel.Visibility = Show(bars || liveTools);
         ActionPanel.Visibility = Show(bars); // stopped mid-capture, save and copy take the whole long screenshot
@@ -96,7 +98,7 @@ internal partial class CaptureOverlayWindow
         }
 
         FinishButton.Visibility = Show(_mode is OverlayMode.Live or OverlayMode.Finishing); // Done stops scrolling
-        Hud.Visibility = Show(showHud);
+        Hud.Visibility = Show(live); // locked, the action bar has all that is needed
 
         // The preview appears only once scrolling has started, and is gone as soon as the screenshot is saved,
         // copied or shared (while it is being put together, only the capture bar's progress shows).
@@ -106,14 +108,31 @@ internal partial class CaptureOverlayWindow
             ? new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height))
             : Geometry.Empty;
         _insideChrome.Clear();
+        UpdateStamps();
 
+        var bounds = new Rect(0, 0, _snapshot.Width / _scale, _snapshot.Height / _scale);
+        if (fullScreen)
+        {
+            // The whole display, framed along its edge: what Enter saves until an area is selected.
+            PlaceRect(SelectionFrame, bounds);
+        }
+
+        if (shared && !hasSelection)
+        {
+            // Part of an area on another display: its frame runs on across this one.
+            var part = ToDip(_sharedArea!.Value);
+            double edge = SelectionFrame.StrokeThickness;
+            PlaceRect(SelectionFrame, new Rect(part.X - edge, part.Y - edge, part.Width + (2 * edge), part.Height + (2 * edge)));
+        }
+
+        _coordinator.ShareSelection(this, hasSelection ? ToScreen(_selection) : null);
         if (!hasSelection)
         {
             return;
         }
 
         var area = ToDip(_selection);
-        var bounds = new Rect(0, 0, _snapshot.Width / _scale, _snapshot.Height / _scale);
+        var onThisDisplay = ToDip(VisibleSelection); // the bars stay on this display, by its part of the area
         // The frame sits just outside the area, so it is never captured; the halo wraps one physical pixel around it.
         double line = SelectionFrame.StrokeThickness;
         double halo = SelectionHalo.StrokeThickness;
@@ -123,17 +142,17 @@ internal partial class CaptureOverlayWindow
         LayoutSizeLabel(area);
         if (directions)
         {
-            LayoutBars(area, bounds);
+            LayoutBars(onThisDisplay, bounds);
         }
 
-        if (showHud)
+        if (live)
         {
-            LayoutHud(area, bounds);
+            LayoutHud(onThisDisplay, bounds);
         }
 
         if (preview)
         {
-            LayoutPreview(area, bounds);
+            LayoutPreview(onThisDisplay, bounds);
         }
 
         if (live)
@@ -173,10 +192,7 @@ internal partial class CaptureOverlayWindow
 
         HintText.Text = HintFor();
         HintPill.Measure(Unbounded);
-        double screenHeight = _snapshot.Height / _scale;
-        bool selectionAtTop = _mode == OverlayMode.Selected && ToDip(_selection).Top < HintPill.DesiredSize.Height + 40;
-        double top = selectionAtTop ? screenHeight - HintPill.DesiredSize.Height - 22 : 22;
-        PlaceAt(HintPill, ((_snapshot.Width / _scale) - HintPill.DesiredSize.Width) / 2, top);
+        PlaceAt(HintPill, ((_snapshot.Width / _scale) - HintPill.DesiredSize.Width) / 2, 22); // always at the top, never under the area
     }
 
     private string HintFor()
@@ -279,14 +295,35 @@ internal partial class CaptureOverlayWindow
         }
     }
 
-    /// <summary>The save or copy options open above the action bar (below it when there's no room), right-aligned.</summary>
+    /// <summary>
+    /// The save and share options open above the action bar, right-aligned; below it when there's no room above; and
+    /// beside it when there's room neither above nor below (a large area). They never overlap the bar, so their own
+    /// buttons stay in view however tall they grow (PDF adds a row).
+    /// </summary>
     private void LayoutOutputCard(Rect actions, Rect bounds)
     {
         OutputCard.Measure(Unbounded);
         var size = OutputCard.DesiredSize;
-        double y = actions.Y - BarGap - size.Height >= EdgeMargin ? actions.Y - BarGap - size.Height : actions.Bottom + BarGap;
-        y = Math.Clamp(y, EdgeMargin, Math.Max(EdgeMargin, bounds.Height - size.Height - EdgeMargin));
-        double x = Math.Clamp(actions.Right - size.Width, EdgeMargin, Math.Max(EdgeMargin, bounds.Width - size.Width - EdgeMargin));
+        double maxX = Math.Max(EdgeMargin, bounds.Width - size.Width - EdgeMargin);
+        double maxY = Math.Max(EdgeMargin, bounds.Height - size.Height - EdgeMargin);
+        double x = Math.Clamp(actions.Right - size.Width, EdgeMargin, maxX);
+        double y;
+        if (actions.Y - BarGap - size.Height >= EdgeMargin)
+        {
+            y = actions.Y - BarGap - size.Height;
+        }
+        else if (actions.Bottom + BarGap + size.Height <= bounds.Height - EdgeMargin)
+        {
+            y = actions.Bottom + BarGap;
+        }
+        else
+        {
+            y = Math.Clamp(actions.Bottom - size.Height, EdgeMargin, maxY);
+            x = actions.X - BarGap - size.Width >= EdgeMargin
+                ? actions.X - BarGap - size.Width
+                : Math.Min(actions.Right + BarGap, maxX);
+        }
+
         PlaceAt(OutputCard, x, y);
     }
 

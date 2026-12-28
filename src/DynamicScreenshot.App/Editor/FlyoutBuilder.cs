@@ -16,6 +16,18 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
 {
     private const double StampPreviewSize = 26;
 
+    /// <summary>Colors picked earlier with the color picker, shown after the standard ones.</summary>
+    public Func<IReadOnlyList<ArgbColor>> CustomColors { get; init; } = () => [];
+
+    /// <summary>Keeps a color picked with the color picker for next time.</summary>
+    public Action<ArgbColor>? AddCustomColor { get; init; }
+
+    /// <summary>Any color picked in a panel (for recoloring the mark picked with Select).</summary>
+    public Action<ArgbColor>? ColorPicked { get; init; }
+
+    /// <summary>The color of the mark picked with Select, if any: the panel shows it as the current color.</summary>
+    public Func<ArgbColor?>? SelectedColor { get; init; }
+
     public FrameworkElement? Build(EditorTool tool) => tool switch
     {
         EditorTool.Pen => Panel(
@@ -108,9 +120,12 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
 
     private UIElement Colors(IReadOnlyList<ArgbColor> colors, Func<ToolOptions, ArgbColor> get, Func<ToolOptions, ArgbColor, ToolOptions> set)
     {
+        var stack = new StackPanel();
         var row = new WrapPanel();
-        var current = get(read());
-        foreach (var color in colors)
+        stack.Children.Add(row);
+        var current = SelectedColor?.Invoke() ?? get(read());
+
+        RadioButton Swatch(ArgbColor color)
         {
             var swatch = new RadioButton
             {
@@ -118,12 +133,67 @@ internal sealed class FlyoutBuilder(Func<ToolOptions> read, Action<ToolOptions> 
                 Background = AnnotationPainter.BrushFor(color),
                 IsChecked = color == current,
                 ToolTip = color.ToString(),
+                Tag = color,
             };
-            swatch.Checked += (_, _) => write(set(read(), color));
-            row.Children.Add(swatch);
+            System.Windows.Automation.AutomationProperties.SetName(swatch, color.ToString());
+
+            // Click, not Checked: picking the color that is already lit still recolors a newly selected mark.
+            swatch.Click += (_, _) => Pick(color);
+            return swatch;
         }
 
-        return row;
+        void Pick(ArgbColor color)
+        {
+            write(set(read(), color));
+            ColorPicked?.Invoke(color);
+        }
+
+        foreach (var color in colors)
+        {
+            row.Children.Add(Swatch(color));
+        }
+
+        foreach (var color in CustomColors().Where(c => !colors.Contains(c)))
+        {
+            row.Children.Add(Swatch(color));
+        }
+
+        // The picker's button stays last; each color picked with it joins the row just before it.
+        var add = new Button { Style = Style("SwatchAdd"), ToolTip = "Pick any color" };
+        System.Windows.Automation.AutomationProperties.SetName(add, "Pick any color");
+        row.Children.Add(add);
+        ColorPickerPanel? picker = null;
+        add.Click += (_, _) =>
+        {
+            if (picker is not null)
+            {
+                stack.Children.Remove(picker);
+                picker = null;
+                return;
+            }
+
+            picker = new ColorPickerPanel(SelectedColor?.Invoke() ?? get(read())) { Margin = new Thickness(0, 10, 0, 0) };
+            picker.Picked += (_, color) =>
+            {
+                AddCustomColor?.Invoke(color);
+                var existing = row.Children.OfType<RadioButton>().FirstOrDefault(b => b.Tag is ArgbColor kept && kept == color);
+                if (existing is null)
+                {
+                    existing = Swatch(color);
+                    row.Children.Insert(row.Children.Count - 1, existing);
+                }
+
+                existing.IsChecked = true;
+                Pick(color);
+                stack.Children.Remove(picker);
+                picker = null;
+            };
+            stack.Children.Add(picker);
+            picker.HexBox.Focus();
+            picker.HexBox.SelectAll();
+        };
+
+        return stack;
     }
 
     /// <summary>The sticker symbols, each shown as it will look; picking one also picks its color.</summary>

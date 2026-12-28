@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/app-icon.png" width="96" alt="Dynamic Screenshot icon"></p>
+<p align="center"><img src="docs/app-icon.png" width="96" alt="QShot icon"></p>
 
-# Dynamic Screenshot
+# QShot
 
 A lightweight Windows screenshot tool for capturing **more than fits on the screen**. Press **Alt + S** to select
 an area, unlock scrolling and scroll with your mouse wheel: the app follows and stitches everything into one long
@@ -21,7 +21,7 @@ Two ways to get it, both on the [Releases](https://github.com/Xrenes/dynamic-scr
 (Windows 10 2004 or later, 64-bit). The files aren't code-signed, so SmartScreen may warn: **More info › Run anyway**.
 
 - **Click and run**: `DynamicScreenshot-<version>-portable.exe`. One file, nothing to install. Double-click it and
-  it sits in the tray; press Alt + S.
+  it sits in the tray; press Print Screen (if you make it your default) or Alt + S.
 - **Windows installer**: `DynamicScreenshot-<version>-setup.msi`. Installs for your user only (no admin needed),
   adds a Start menu shortcut, and uninstalls from Settings › Apps.
 
@@ -43,14 +43,22 @@ To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK
   Right-click the tray icon › **Check for updates** to look at any time. Offline PCs simply skip the check.
 
 **Capture, the Lightshot way**
-- Global shortcut **Alt + S** (configurable).
-- The screen around the area is blurred and dimmed, sized to each display (stronger on 1366x768 or 1080p screens,
-  lighter on 4K) until you choose your own values in Settings. The area gets a crisp frame with a dark outline.
+- **Your default screenshot app, if you like**: right after installing it asks whether **Print Screen** should open
+  QShot instead of the Windows Snipping Tool. Say *Not now* and nothing changes; the same switch is in
+  Settings › Capture. Turning it off, or uninstalling, gives the key back to Windows.
+- Global shortcut **Alt + S**, which works either way. Change it in Settings to **any key or combination**: PrtSc, an
+  F-key, a letter, Tab, a media key, or any of them with Ctrl, Alt, Shift or Win.
+- It opens on the **whole screen**, clear and framed: **Enter** saves all of it. Once you select an area, the rest of
+  the screen darkens a little, evenly on every display (change the dimming, or add blur, in Settings). The area gets a crisp frame with a dark outline.
 - Click a window or its content area to select it (scroll the mouse wheel to switch between the content area and the
   whole window), or drag any rectangle. Resize it on the spot from its edges and corners, or drag it to move it.
   While you adjust a corner or edge, a small **magnifier** shows it zoomed in, so it lands on the exact pixel. It
   floats just outside the area, so it never covers what you're selecting.
-  **Enter** with nothing selected saves the whole screen. **Esc** makes it all disappear.
+  **Esc** makes it all disappear.
+- **Several displays**: drag an area across them (each display shows its part, and the picture is joined), press
+  **Ctrl + Enter** to save **all displays as one picture**, or press **1**, **2**, **3**… (left to right) to move to a
+  display and **Enter** to save it. Each display can have its own resolution and scaling. A scrolling capture stays on
+  one display.
 - Every panel has its own side: the **tools** (with the scroll lock above them) on the right, the **action bar** at
   the bottom, the **live preview** on the left and the capture bar on top. The live preview stays outside the area
   (past the tools on the right when the left has no room); only when there's no room outside, near a screen edge, does
@@ -62,7 +70,7 @@ To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK
   bigger (up is bigger), with a sample of the new size at the mouse that fades a moment later. While typing it sizes
   the text; with Select it sizes the picked mark (a run of turns is one undo step). Lines start thicker than before.
 - The action bar: **grab text** (drag a box over just the text you want), **copy all the text**, **print**,
-  **copy** (image, half size or text), **save** (PNG, JPEG or PDF, size, Quick save or Save as…), **share** and
+  **copy** (the image, in one click), **save** (PNG, JPEG or PDF, size, Quick save or Save as…), **share** and
   **close**. **Enter** quick-saves straight to your screenshots folder. What you drew comes along.
 - **Share**: app icons for WhatsApp, Messenger, Facebook and Email (Telegram, Discord, Teams and X can be switched on
   in Settings). If the app is installed the screenshot goes into its own sharing, attached (Telegram's send dialog, a
@@ -73,6 +81,11 @@ To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK
   wheel over the area (or turn the wheel elsewhere on the screen to scroll one step). Nothing scrolls by itself.
   Up and down by default; Shift + wheel (or scrolling sideways first) captures left and right.
 - Scroll up a little and then far down (or the other way): everything you pass is captured once, in order.
+- **Start and Stop stamps**, in the capture bar while scrolling is unlocked, mark the exact part to keep. Click **Start**,
+  then the line on the page where the screenshot should begin; scroll on, click **Stop**, then the line where it should
+  end (that also locks scrolling). The stamps show in the live preview, never over the page, and only what is between
+  them is captured; without a Stop it goes on to the end, and without either, everything you scrolled over is kept. They
+  work the same sideways. Place a stamp again to move it, or right-click its button to remove it.
 - **Done** (or the lock) locks it again: the area holds still and the tools come back, so you can draw on it.
   Nothing can be edited while it is unlocked. Unlock to go on; Enter, Save, Copy or Share finish with the whole long
   screenshot, and the live preview is gone the moment you press one of them.
@@ -122,7 +135,7 @@ Everything stays on your PC.
 
 | Where | Keys |
 |---|---|
-| Anywhere | **Alt + S** start a capture |
+| Anywhere | **Print Screen** (as the default app) or **Alt + S** start a capture |
 | Area selected | **Enter** quick save (with nothing selected: the whole screen) · **Ctrl + C** copy · **Ctrl + S** save · **Ctrl + P** print · **Ctrl + Shift + C** copy text · **Ctrl + Z / Y** undo / redo · **↓ ↑ ← →** unlock scrolling · **wheel** tool, text or mark size · **Ctrl + arrows** move · **Esc** put the tool down, then close |
 | Overlay tools | **P** pen · **L** line · **A** arrow · **R** rectangle · **H** marker · **T** text · **V** select · **O** ellipse · **N** step · **S** stickers · **B** blur · **D** redact · **E** eraser |
 | Scroll capture | **Done** or the lock: lock and edit · wheel beside the area: one step · **Enter** lock and save · **Esc** back to the area (twice to discard once something was captured) |
@@ -207,6 +220,7 @@ Full run (17 of 17 passed, `--ui --browser`):
 | Text recognition and selectable PDF text | pass |
 | Export PNG / JPEG / PDF single page / A4 pages / 50% | pass |
 | UI: global hotkey Alt + S | pass |
+| UI: Print Screen as the default app: the key reaches the app, the Windows tool stays closed, the setting is put back | pass |
 | UI: overlay select and capture (on its own test backdrop, never your screen) | pass |
 | UI: overlay scroll capture of another app | pass |
 | UI: picking the direction (30 checks) and on an Edge web page (14 checks) | pass |

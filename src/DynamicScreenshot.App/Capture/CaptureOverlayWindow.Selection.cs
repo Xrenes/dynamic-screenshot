@@ -26,6 +26,42 @@ internal partial class CaptureOverlayWindow
     private int _candidateLevel;
     private PixelRect? _hoverArea;
     private bool _releasingCapture;
+    private bool _selectedElsewhere; // the area is on another display
+    private Point? _firstMouse; // where the mouse was when the overlay opened
+    private bool _mouseMoved;
+    private PixelRect? _sharedArea; // the part of an area on another display that reaches onto this one, in this display's pixels
+
+    /// <summary>All displays, in this display's pixels: an area may reach onto the others.</summary>
+    private PixelRect DesktopLocal => ToLocal(_coordinator.Desktop);
+
+    /// <summary>Whether the area reaches onto another display.</summary>
+    internal bool SpansDisplays => !_selection.IsEmpty && !MonitorArea.Contains(_selection);
+
+    /// <summary>The part of the area on this display, where its bars go.</summary>
+    private PixelRect VisibleSelection => _selection.Intersect(MonitorArea);
+
+    /// <summary>An area being selected on another display: its part on this one shows clear and framed.</summary>
+    internal void ShowShared(PixelRect? screen)
+    {
+        if (!_selectedElsewhere)
+        {
+            return;
+        }
+
+        _sharedArea = screen is { } area ? ToLocal(area) : null;
+        var part = _sharedArea?.Intersect(MonitorArea);
+        SetVeilHole(part is { IsEmpty: false } ? part : null, dimAll: true);
+        LayoutChrome();
+    }
+
+    /// <summary>Like <see cref="ToPixel"/>, but anywhere on the desktop: a drag may go on onto another display.</summary>
+    private (int X, int Y) ToDesktopPixel(Point point)
+    {
+        var desktop = DesktopLocal;
+        return (
+            Math.Clamp((int)Math.Round(point.X * _scale), desktop.X, desktop.Right),
+            Math.Clamp((int)Math.Round(point.Y * _scale), desktop.Y, desktop.Bottom));
+    }
 
     /// <summary>The selected area, in this monitor's pixels (for the UI tests).</summary>
     internal PixelRect SelectedArea => _selection;
@@ -44,7 +80,12 @@ internal partial class CaptureOverlayWindow
         Left,
     }
 
-    internal void ResetToHover()
+    /// <summary>Whether the whole display is on offer: nothing is selected yet, so Enter saves all of it.</summary>
+    internal bool OffersFullScreen =>
+        IsActive && !_selectedElsewhere && (_mode == OverlayMode.Hover || (_mode == OverlayMode.PendingClick && _pressSelection.IsEmpty));
+
+    /// <param name="selectedElsewhere">The user is selecting on another display: this one is dimmed like its surroundings.</param>
+    internal void ResetToHover(bool selectedElsewhere = false)
     {
         if (_mode is OverlayMode.Live or OverlayMode.Finishing)
         {
@@ -53,14 +94,33 @@ internal partial class CaptureOverlayWindow
 
         DropTool();
         _mode = OverlayMode.Hover;
+        _selectedElsewhere = selectedElsewhere;
+        _sharedArea = null;
         _selection = default;
+        _pressSelection = default;
         _hoverArea = null;
         _candidates = [];
         Cursor = Cursors.Cross;
-        SetVeilHole(null);
+        SetVeilHole(null, dimAll: selectedElsewhere);
         HoverFrame.Visibility = Visibility.Collapsed;
         HoverLabel.Visibility = Visibility.Collapsed;
         LayoutChrome();
+        if (!selectedElsewhere)
+        {
+            _coordinator.OnSelectionCleared(this);
+        }
+    }
+
+    /// <summary>The area on another display is gone: this one is clear again.</summary>
+    internal void ShowClear()
+    {
+        if (_selectedElsewhere)
+        {
+            _selectedElsewhere = false;
+            _sharedArea = null;
+            SetVeilHole(null);
+            LayoutChrome();
+        }
     }
 
     private void HookSelectionEvents()
@@ -140,11 +200,7 @@ internal partial class CaptureOverlayWindow
                 UpdateLoupe(position); // the magnifier shows the grabbed corner or edge at once
                 break;
             default:
-                if (_mode == OverlayMode.Selected)
-                {
-                    UpdateHover(position); // a plain click outside may pick another window
-                }
-
+                UpdateHover(position); // a plain click may pick the window under the mouse
                 _mode = OverlayMode.PendingClick;
                 break;
         }
@@ -177,7 +233,7 @@ internal partial class CaptureOverlayWindow
         FollowWithSizePreview(position);
         switch (_mode)
         {
-            case OverlayMode.Hover:
+            case OverlayMode.Hover when MouseHasMoved(position):
                 UpdateHover(position);
                 break;
             case OverlayMode.PendingClick when (position - _pressPoint).Length > DragThreshold:
@@ -402,6 +458,13 @@ internal partial class CaptureOverlayWindow
         e.Handled = true;
     }
 
+    /// <summary>The overlay opens on the clear full screen; windows are outlined only once the mouse really moves.</summary>
+    private bool MouseHasMoved(Point position)
+    {
+        _firstMouse ??= position;
+        return _mouseMoved |= (position - _firstMouse.Value).Length > DragThreshold;
+    }
+
     private void UpdateHover(Point position)
     {
         var (x, y) = ToPixel(position);
@@ -425,14 +488,12 @@ internal partial class CaptureOverlayWindow
             _hoverArea = null;
             HoverFrame.Visibility = Visibility.Collapsed;
             HoverLabel.Visibility = Visibility.Collapsed;
-            SetVeilHole(null);
             LayoutHint();
             return;
         }
 
         var candidate = _candidates[Math.Clamp(_candidateLevel, 0, _candidates.Count - 1)];
-        _hoverArea = area;
-        SetVeilHole(area);
+        _hoverArea = area; // only outlined: the screen stays clear until something is selected
         var dip = ToDip(area);
         PlaceRect(HoverFrame, new Rect(dip.X + 1, dip.Y + 1, Math.Max(0, dip.Width - 2), Math.Max(0, dip.Height - 2)));
         HoverFrame.Visibility = Visibility.Visible;
@@ -470,6 +531,7 @@ internal partial class CaptureOverlayWindow
     private void BeginDrawing()
     {
         _mode = OverlayMode.Drawing;
+        _selectedElsewhere = false;
         Cursor = Cursors.Cross;
         HoverFrame.Visibility = Visibility.Collapsed;
         HoverLabel.Visibility = Visibility.Collapsed;
@@ -478,7 +540,7 @@ internal partial class CaptureOverlayWindow
 
     private void UpdateDrawing(Point position)
     {
-        var (x, y) = ToPixel(position);
+        var (x, y) = ToDesktopPixel(position);
         _selection = PixelRect.FromCorners(_anchor.X, _anchor.Y, x, y);
         SetVeilHole(_selection);
         LayoutChrome();
@@ -488,8 +550,9 @@ internal partial class CaptureOverlayWindow
     {
         int dx = (int)Math.Round((position.X - _pressPoint.X) * _scale);
         int dy = (int)Math.Round((position.Y - _pressPoint.Y) * _scale);
-        int x = Math.Clamp(_pressSelection.X + dx, 0, _snapshot.Width - _pressSelection.Width);
-        int y = Math.Clamp(_pressSelection.Y + dy, 0, _snapshot.Height - _pressSelection.Height);
+        var desktop = DesktopLocal;
+        int x = Math.Clamp(_pressSelection.X + dx, desktop.X, desktop.Right - _pressSelection.Width);
+        int y = Math.Clamp(_pressSelection.Y + dy, desktop.Y, desktop.Bottom - _pressSelection.Height);
         _selection = _pressSelection with { X = x, Y = y };
         SetVeilHole(_selection);
         LayoutChrome();
@@ -497,7 +560,7 @@ internal partial class CaptureOverlayWindow
 
     private void ResizeSelection(Point position)
     {
-        var (x, y) = ToPixel(position);
+        var (x, y) = ToDesktopPixel(position);
         var start = _pressSelection;
         int left = start.X, top = start.Y, right = start.Right, bottom = start.Bottom;
         switch (_activeHandle)
@@ -512,7 +575,7 @@ internal partial class CaptureOverlayWindow
             case SelectionHandle.Left: left = x; break;
         }
 
-        var resized = PixelRect.FromCorners(left, top, right, bottom).Intersect(MonitorArea);
+        var resized = PixelRect.FromCorners(left, top, right, bottom).Intersect(DesktopLocal);
         if (resized.Width < 1 || resized.Height < 1)
         {
             return;
@@ -529,8 +592,8 @@ internal partial class CaptureOverlayWindow
         int dy = key == Key.Up ? -step : key == Key.Down ? step : 0;
         _selection = _selection with
         {
-            X = Math.Clamp(_selection.X + dx, 0, _snapshot.Width - _selection.Width),
-            Y = Math.Clamp(_selection.Y + dy, 0, _snapshot.Height - _selection.Height),
+            X = Math.Clamp(_selection.X + dx, DesktopLocal.X, DesktopLocal.Right - _selection.Width),
+            Y = Math.Clamp(_selection.Y + dy, DesktopLocal.Y, DesktopLocal.Bottom - _selection.Height),
         };
         SetVeilHole(_selection);
         LayoutChrome();
@@ -539,6 +602,7 @@ internal partial class CaptureOverlayWindow
     private void EnterSelected()
     {
         _mode = OverlayMode.Selected;
+        _selectedElsewhere = false;
         HoverFrame.Visibility = Visibility.Collapsed;
         HoverLabel.Visibility = Visibility.Collapsed;
         SetVeilHole(_selection);

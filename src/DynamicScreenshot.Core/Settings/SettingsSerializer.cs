@@ -25,6 +25,8 @@ public static class SettingsSerializer
         var document = new SettingsDocument
         {
             Hotkey = normalized.Hotkey.ToString(),
+            IsDefaultScreenshotApp = normalized.IsDefaultScreenshotApp,
+            DefaultAppAsked = normalized.DefaultAppAsked,
             BlurStrength = normalized.BlurStrength,
             DimOpacity = normalized.DimOpacity,
             AutoOverlayLook = normalized.AutoOverlayLook,
@@ -40,8 +42,8 @@ public static class SettingsSerializer
             CopyToClipboardOnCapture = normalized.CopyToClipboardOnCapture,
             ShowWelcome = normalized.ShowWelcome,
             TrayClick = normalized.TrayClick.ToString(),
-            ShowEditorInTaskbar = normalized.ShowEditorInTaskbar,
             HiddenTools = normalized.HiddenTools.Tools.Select(tool => tool.ToString()).ToArray(),
+            CustomColors = normalized.CustomColors,
             AnnotationColor = normalized.AnnotationColor.ToString(),
             TextFont = normalized.TextFont,
             TextSize = normalized.TextSize,
@@ -79,6 +81,8 @@ public static class SettingsSerializer
         settings = new AppSettings
         {
             Hotkey = HotkeyGesture.TryParse(document.Hotkey, out var hotkey) ? hotkey : defaults.Hotkey,
+            IsDefaultScreenshotApp = document.IsDefaultScreenshotApp ?? defaults.IsDefaultScreenshotApp,
+            DefaultAppAsked = document.DefaultAppAsked ?? defaults.DefaultAppAsked,
             BlurStrength = document.BlurStrength ?? defaults.BlurStrength,
             DimOpacity = document.DimOpacity ?? defaults.DimOpacity,
             AutoOverlayLook = document.AutoOverlayLook ?? IsUntouchedLook(document),
@@ -94,8 +98,8 @@ public static class SettingsSerializer
             CopyToClipboardOnCapture = document.CopyToClipboardOnCapture ?? defaults.CopyToClipboardOnCapture,
             ShowWelcome = document.ShowWelcome ?? defaults.ShowWelcome,
             TrayClick = ParseEnum(document.TrayClick, defaults.TrayClick),
-            ShowEditorInTaskbar = document.ShowEditorInTaskbar ?? defaults.ShowEditorInTaskbar,
             HiddenTools = document.HiddenTools is null ? defaults.HiddenTools : EditorToolSet.FromNames(document.HiddenTools),
+            CustomColors = document.CustomColors ?? defaults.CustomColors,
             AnnotationColor = ArgbColor.TryParse(document.AnnotationColor, out var color) ? color : defaults.AnnotationColor,
             TextFont = document.TextFont ?? defaults.TextFont,
             TextSize = document.TextSize ?? defaults.TextSize,
@@ -120,6 +124,10 @@ public static class SettingsSerializer
     private sealed class SettingsDocument
     {
         public string? Hotkey { get; set; }
+
+        public bool? IsDefaultScreenshotApp { get; set; }
+
+        public bool? DefaultAppAsked { get; set; }
 
         public double? BlurStrength { get; set; }
 
@@ -151,9 +159,9 @@ public static class SettingsSerializer
 
         public string? TrayClick { get; set; }
 
-        public bool? ShowEditorInTaskbar { get; set; }
-
         public string?[]? HiddenTools { get; set; }
+
+        public string? CustomColors { get; set; }
 
         public string? ShareTargets { get; set; }
 

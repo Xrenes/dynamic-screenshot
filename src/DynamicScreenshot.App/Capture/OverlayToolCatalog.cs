@@ -9,7 +9,7 @@ namespace DynamicScreenshot.App.Capture;
 /// fixed, so every mark drawn here is an ordinary editor mark.
 /// </summary>
 /// <param name="Shape">For the shape tool: the shape this button draws.</param>
-/// <param name="Group">0 = Lightshot's tools (in Lightshot's order), 1 = Dynamic Screenshot's own, after a divider.</param>
+/// <param name="Group">0 = Lightshot's tools (in Lightshot's order), 1 = QShot's own, after a divider.</param>
 internal sealed record OverlayToolInfo(EditorTool Tool, ShapeChoice? Shape, string Name, string Description, Key Shortcut, string IconKey, int Group)
 {
     public string ToolTip => $"{Description}  ({Shortcut})";

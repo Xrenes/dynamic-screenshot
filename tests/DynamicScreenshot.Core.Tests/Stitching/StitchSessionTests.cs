@@ -25,6 +25,38 @@ public sealed class StitchSessionTests
     }
 
     [Fact]
+    public void Compose_KeepsContentThatFadesInAfterScrolling()
+    {
+        // Pages that fade content in as it scrolls into view: in every frame but the last, the rows it has just
+        // revealed are still half-faded. Each later frame shows them complete, and those are the rows kept.
+        const int step = 100;
+        int last = Page.Height - FrameLength;
+        var session = new StitchSession(Page.CropRows(0, FrameLength), StitchAxis.Vertical);
+        foreach (int offset in Steps(step, last, step))
+        {
+            var frame = Page.CropRows(offset, FrameLength);
+            var update = session.AddFrame(offset == last ? frame : FadeBottom(frame, step));
+            Assert.Equal(StitchUpdateKind.Appended, update.Kind);
+        }
+
+        var result = session.Compose();
+        Assert.True(result.ContentEquals(Page), TestImages.Describe(result, Page));
+    }
+
+    private static PixelBuffer FadeBottom(PixelBuffer frame, int rows)
+    {
+        var pixels = frame.ToArray();
+        for (int i = (frame.Height - rows) * frame.Width; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            int r = (((p >> 16) & 0xFF) + 255) / 2, g = (((p >> 8) & 0xFF) + 255) / 2, b = ((p & 0xFF) + 255) / 2;
+            pixels[i] = TestImages.Opaque | (r << 16) | (g << 8) | b;
+        }
+
+        return PixelBuffer.Wrap(frame.Width, frame.Height, pixels);
+    }
+
+    [Fact]
     public void Compose_ReproducesThePage_WhenScrollingUp()
     {
         int last = Page.Height - FrameLength;
@@ -38,6 +70,72 @@ public sealed class StitchSessionTests
 
         var result = session.Compose();
         Assert.True(result.ContentEquals(Page), TestImages.Describe(result, Page));
+    }
+
+    [Theory]
+    [InlineData(437, 1391)]
+    [InlineData(1391, 437)] // marked in the other order
+    [InlineData(700, 720)] // less than one view
+    [InlineData(-300, 1500)] // a start above the first frame
+    public void ComposeBetween_KeepsExactlyTheMarkedPart(int start, int stop)
+    {
+        const int first = 400;
+        var session = new StitchSession(Page.CropRows(first, FrameLength), StitchAxis.Vertical);
+        foreach (int offset in new[] { 200, 0, 250, 500, 750, 1000, 1250, 1500, 1750, 1500 })
+        {
+            session.AddFrame(Page.CropRows(offset, FrameLength));
+        }
+
+        var (image, placement) = session.ComposeBetween(new CaptureMarks(start, stop));
+
+        int from = first + Math.Min(start, stop);
+        var expected = Page.CropRows(from, Math.Abs(stop - start));
+        Assert.True(image.ContentEquals(expected), TestImages.Describe(image, expected));
+        Assert.Equal((0, first - from), placement.OffsetAt(10));
+    }
+
+    [Fact]
+    public void ComposeBetween_LeavesAnUnmarkedEndOpen()
+    {
+        var session = new StitchSession(Page.CropRows(0, FrameLength), StitchAxis.Vertical);
+        foreach (int offset in new[] { 250, 500, 750, 1000 })
+        {
+            session.AddFrame(Page.CropRows(offset, FrameLength));
+        }
+
+        Assert.True(session.ComposeBetween(new CaptureMarks(500, null)).Image.ContentEquals(Page.CropRows(500, 1000)));
+        Assert.True(session.ComposeBetween(new CaptureMarks(null, 1000)).Image.ContentEquals(Page.CropRows(0, 1000)));
+        Assert.True(session.ComposeBetween(default).Image.ContentEquals(session.Compose()));
+    }
+
+    [Fact]
+    public void ComposeBetween_LeavesTheStickyHeaderOut_WhenTheStartIsBelowIt()
+    {
+        var header = TestImages.Bar(700, 48);
+        int body = FrameLength - header.Height;
+        var session = new StitchSession(WithHeader(header, 0, body), StitchAxis.Vertical);
+        foreach (int offset in new[] { 250, 500, 750, 1000 })
+        {
+            session.AddFrame(WithHeader(header, offset, body));
+        }
+
+        var expected = Page.CropRows(300 - header.Height, 700);
+        var image = session.ComposeBetween(new CaptureMarks(300, 1000)).Image;
+        Assert.True(image.ContentEquals(expected), TestImages.Describe(image, expected));
+    }
+
+    [Fact]
+    public void ComposeBetween_WorksSideways()
+    {
+        var wide = Page.Transpose();
+        var session = new StitchSession(wide.Crop(new PixelRect(0, 0, FrameLength, wide.Height)), StitchAxis.Horizontal);
+        foreach (int offset in new[] { 300, 600, 900 })
+        {
+            session.AddFrame(wide.Crop(new PixelRect(offset, 0, FrameLength, wide.Height)));
+        }
+
+        var image = session.ComposeBetween(new CaptureMarks(300, 1100)).Image;
+        Assert.True(image.ContentEquals(wide.Crop(new PixelRect(300, 0, 800, wide.Height))));
     }
 
     [Fact]

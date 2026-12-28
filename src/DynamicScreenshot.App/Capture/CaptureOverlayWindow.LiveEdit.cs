@@ -49,6 +49,7 @@ internal partial class CaptureOverlayWindow
 
     private void StartLiveIdleWatch()
     {
+        ClearCaptureMarks();
         _marksOffset = 0;
         _viewFrame = null;
         _viewFrameOriented = null;
@@ -64,6 +65,11 @@ internal partial class CaptureOverlayWindow
                 if (_mode == OverlayMode.Live && LiveToolsVisible != _liveToolsShown)
                 {
                     LayoutChrome();
+                }
+
+                if (_mode == OverlayMode.Live)
+                {
+                    UpdateStamps();
                 }
             };
         }
@@ -168,7 +174,7 @@ internal partial class CaptureOverlayWindow
             return;
         }
 
-        if (Document.Annotations.IsEmpty)
+        if (Document.Annotations.IsEmpty && _captureMarks.IsEmpty)
         {
             PreviewImage.Source = picture;
             return;
@@ -197,6 +203,10 @@ internal partial class CaptureOverlayWindow
                     Editor.AnnotationPainter.Paint(dc, mark, Surface.Effects, Document.Image, 1);
                 }
             }
+
+            dc.Pop();
+            dc.Pop();
+            DrawMarkedRange(dc, picture, at); // the Start and Stop stamps
         }
 
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(picture.PixelWidth, picture.PixelHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
@@ -207,6 +217,7 @@ internal partial class CaptureOverlayWindow
 
     private void CloseLiveMarks()
     {
+        CloseStamps();
         _marksWindow?.Close();
         _marksWindow = null;
     }
@@ -312,9 +323,9 @@ internal partial class CaptureOverlayWindow
     }
 
     /// <summary>
-    /// Save, copy, print or the editor while stopped mid-capture: the whole long screenshot, with the marks, goes there.
+    /// Save, copy or print while stopped mid-capture: the whole long screenshot, with the marks, goes there.
     /// </summary>
-    private void FinishFromSuspended(CaptureAction action = CaptureAction.Edit, string? savePath = null, CaptureExport? export = null)
+    private void FinishFromSuspended(CaptureAction action, string? savePath = null, CaptureExport? export = null)
     {
         if (_suspendedEngine is null)
         {
