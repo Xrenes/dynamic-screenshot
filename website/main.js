@@ -3,7 +3,7 @@
 (() => {
   "use strict";
 
-  const REPO = "Xrenes/dynamic-screenshot";
+  const REPO = "Xrenes/qshot";
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const icon = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -96,6 +96,34 @@
     })
     .catch(() => {});
 
+  // ---- The makers' logos in QShot's pictures: pointing at one names it, as in the app ----
+  const LOGO_NAMES = ["QRARG: Quantum Robotics & Automation Research Group", "DAZDREAM Technologies"];
+  // Where QShot put its QRARG tile in each 1906 × 982 picture; the DAZDREAM tile is 58 pixels to its right.
+  const LOGO_SPOTS = {
+    "qrarg-drawn": [1668, 678], "qrarg-colors": [1668, 678], "qrarg-save": [1668, 678],
+    "qrarg-selected": [1722, 703], "qrarg-scrolling": [1787, 615],
+  };
+  const logoLayer = (src) => {
+    const at = LOGO_SPOTS[(String(src).match(/(qrarg-[a-z]+)\.webp/) || [])[1]];
+    if (!at) return null;
+    const layer = document.createElement("div");
+    layer.className = "logo-spots";
+    LOGO_NAMES.forEach((name, i) => {
+      const spot = document.createElement("span");
+      spot.className = "logo-spot";
+      spot.title = name;
+      spot.style.left = `${((at[0] + i * 58) / 1906) * 100}%`;
+      spot.style.top = `${(at[1] / 982) * 100}%`;
+      layer.append(spot);
+    });
+    return layer;
+  };
+  document.querySelectorAll(".pv-shot .frame, .step-shot").forEach((holder) => {
+    const img = holder.querySelector(":scope > img");
+    const layer = img && logoLayer(img.getAttribute("src"));
+    if (layer) holder.append(layer);
+  });
+
   // ---- Picture viewer ----
   const box = document.querySelector("[data-lightbox]");
   const boxImg = box?.querySelector("[data-lb-img]");
@@ -105,6 +133,12 @@
   const boxCopy = box?.querySelector("[data-lb-copy]");
   let onClose = null;
   let copyAction = null;
+  let boxSpots = null;
+  const placeBoxSpots = () => {
+    if (!boxSpots) return;
+    Object.assign(boxSpots.style, { left: `${boxImg.offsetLeft}px`, top: `${boxImg.offsetTop}px`, width: `${boxImg.offsetWidth}px`, height: `${boxImg.offsetHeight}px` });
+  };
+  addEventListener("resize", placeBoxSpots);
   const openBox = ({ src, caption = "", download, copy, tall, alt = "", onClose: closing }) => {
     if (!box) return;
     boxImg.src = src;
@@ -121,7 +155,14 @@
     boxCopy.hidden = !copy;
     boxCopy.innerHTML = `${icon("copy")}Copy`;
     onClose = closing || null;
+    boxSpots?.remove();
+    boxSpots = tall ? null : logoLayer(src);
+    if (boxSpots) {
+      boxBody.append(boxSpots);
+      boxImg.addEventListener("load", placeBoxSpots, { once: true });
+    }
     if (!box.open) box.showModal();
+    placeBoxSpots();
   };
   boxCopy?.addEventListener("click", async () => {
     try {
@@ -136,12 +177,14 @@
   box?.addEventListener("close", () => {
     onClose?.();
     onClose = null;
+    boxSpots?.remove();
+    boxSpots = null;
     boxImg.removeAttribute("src");
   });
   window.QShotLightbox = { open: openBox };
 
   document.addEventListener("click", (e) => {
-    const img = e.target.closest("img.zoomable");
+    const img = e.target.closest("img.zoomable") || e.target.closest(".logo-spots")?.parentElement.querySelector(":scope > img.zoomable");
     const opener = e.target.closest("[data-open]");
     if (img) openBox({ src: img.currentSrc || img.src, caption: img.dataset.caption || img.alt, alt: img.alt });
     else if (opener) openBox({ src: opener.dataset.open, caption: opener.dataset.caption || "", tall: true });

@@ -31,6 +31,8 @@
   <ItemGroup>
     <Resource Include="Assets\AppIcon.ico" />
     <Resource Include="Assets\LogoWhite.png" />
+    <Resource Include="Assets\DazdreamLogo.png" />
+    <Resource Include="Assets\QrargLogo.png" />
     <Resource Include="Assets\TrayWhite.ico" />
     <Resource Include="Assets\TrayRed.ico" />
   </ItemGroup>

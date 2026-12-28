@@ -1,4 +1,4 @@
-# Publishes the website/ folder to GitHub Pages (https://xrenes.github.io/dynamic-screenshot/) on every push to main.
+# Publishes the website/ folder to GitHub Pages (https://xrenes.github.io/qshot/) on every push to main.
 name: Website
 
 on:
