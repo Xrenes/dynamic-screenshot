@@ -156,7 +156,7 @@ h2 { font-size: clamp(2rem, 3.8vw, 2.9rem); font-weight: 700; letter-spacing: -.
 .q-btn .ic { width: calc(18px * var(--u)); height: calc(18px * var(--u)); stroke-width: 1.6; }
 .q-dot { width: calc(16px * var(--u)); height: calc(16px * var(--u)); border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
 .q-sep { width: 1px; margin: calc(7px * var(--u)) calc(4px * var(--u)); background: rgba(255, 255, 255, .12); }
-.q-pill { display: inline-flex; align-items: center; gap: calc(6px * var(--u)); padding: calc(6px * var(--u)) calc(10px * var(--u)); border-radius: calc(10px * var(--u)); background: var(--bar); color: #fff; font-weight: 600; white-space: nowrap; box-shadow: 0 calc(6px * var(--u)) calc(18px * var(--u)) rgba(0, 0, 0, .3); }
+.q-pill { display: inline-flex; align-items: center; gap: calc(6px * var(--u)); padding: calc(6px * var(--u)) calc(10px * var(--u)); border-radius: calc(10px * var(--u)); background: var(--bar); color: #fff; font-weight: 600; white-space: nowrap; box-shadow: 0 calc(6px * var(--u)) calc(18px * var(--u)) rgba(0, 0, 0, .3); pointer-events: none; }
 /* The makers' logos beside QShot's bars: two white tiles in thin black frames, as in the app. */
 .q-logos { display: flex; gap: calc(6px * var(--u)); }
 .q-logo { display: block; width: calc(40px * var(--u)); height: calc(40px * var(--u)); padding: calc(1px * var(--u)); border: calc(1.5px * var(--u)) solid #000; border-radius: calc(5px * var(--u)); background: #fff; overflow: hidden; cursor: default; }

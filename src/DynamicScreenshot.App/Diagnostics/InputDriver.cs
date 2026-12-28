@@ -24,6 +24,8 @@ internal static class InputDriver
     public const int Notch = 120;
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
+    private const uint RightDown = 0x0008;
+    private const uint RightUp = 0x0010;
     private const uint Wheel = 0x0800;
     private const uint HorizontalWheel = 0x1000;
     private const uint KeyUp = 0x0002;
@@ -38,6 +40,17 @@ internal static class InputDriver
         mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
         await Task.Delay(40);
         mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(220);
+    }
+
+    /// <summary>A right click; only ever aimed at one of the app's own windows (a right click elsewhere opens menus).</summary>
+    public static async Task RightClickAsync(Point point)
+    {
+        MoveTo(point);
+        await Task.Delay(90);
+        mouse_event(RightDown, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(40);
+        mouse_event(RightUp, 0, 0, 0, UIntPtr.Zero);
         await Task.Delay(220);
     }
 

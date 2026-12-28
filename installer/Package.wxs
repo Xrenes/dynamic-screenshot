@@ -5,7 +5,8 @@
            Version="$(Version)"
            UpgradeCode="6C1E3B7A-4F52-4D8B-9A57-2E0B4C9D1F38"
            Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of QShot is already installed." />
+    <!-- A rebuilt package of the same version replaces the one installed, instead of installing beside it. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of QShot is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="$(AppIcon)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
