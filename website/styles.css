@@ -226,16 +226,7 @@ h2 { font-size: clamp(2rem, 3.8vw, 2.9rem); font-weight: 700; letter-spacing: -.
 /* ---------- Download ---------- */
 .platforms { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 20px; }
 .platform { display: flex; flex-direction: column; gap: 10px; padding: 30px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
-.platform.live { position: relative; border-color: rgba(255, 255, 255, .9); }
-/* The available one is "selected", the way QShot selects: a white frame with red handles. */
-.platform.live::before {
-  content: ""; position: absolute; inset: -5px; pointer-events: none;
-  background:
-    radial-gradient(circle, var(--red) 3.5px, #fff 3.6px, #fff 5px, transparent 5.2px) 0 0 / 10px 10px no-repeat,
-    radial-gradient(circle, var(--red) 3.5px, #fff 3.6px, #fff 5px, transparent 5.2px) 100% 0 / 10px 10px no-repeat,
-    radial-gradient(circle, var(--red) 3.5px, #fff 3.6px, #fff 5px, transparent 5.2px) 0 100% / 10px 10px no-repeat,
-    radial-gradient(circle, var(--red) 3.5px, #fff 3.6px, #fff 5px, transparent 5.2px) 100% 100% / 10px 10px no-repeat;
-}
+.platform.live { position: relative; border-color: var(--line-2); }
 .platform.soon { opacity: .75; }
 .platform-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }
 .platform-icon svg { width: 26px; height: 26px; fill: var(--white); }
@@ -258,18 +249,9 @@ h2 { font-size: clamp(2rem, 3.8vw, 2.9rem); font-weight: 700; letter-spacing: -.
 .feature .f-icon .ic { width: 20px; height: 20px; }
 .feature strong { font: 600 1.02rem var(--display); color: inherit; }
 .feature .f-more { grid-column: 2; display: none; margin-top: 6px; color: var(--text-2); font-size: .92rem; line-height: 1.5; }
-.feature[aria-selected="true"] { border-color: rgba(255, 255, 255, .92); background: var(--panel); color: var(--white); }
+.feature[aria-selected="true"] { border-color: var(--line-2); background: var(--panel); color: var(--white); }
 .feature[aria-selected="true"] .f-icon { background: var(--red); border-color: var(--red); color: #fff; }
 .feature[aria-selected="true"] .f-more { display: block; }
-/* The chosen one wears QShot's red handles, and a thin line counts down to the next. */
-.feature[aria-selected="true"]::before {
-  content: ""; position: absolute; inset: -5px; pointer-events: none;
-  background:
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 0 0 / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 100% 0 / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 0 100% / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 100% 100% / 9px 9px no-repeat;
-}
 .feature .f-time { position: absolute; left: 14px; right: 14px; bottom: 6px; height: 2px; border-radius: 2px; background: var(--red-text); transform-origin: left; transform: scaleX(0); opacity: 0; }
 .explorer.playing .feature[aria-selected="true"] .f-time { opacity: .8; animation: count var(--dwell, 7s) linear forwards; }
 @keyframes count { to { transform: scaleX(1); } }
@@ -561,17 +543,9 @@ h2 { font-size: clamp(2rem, 3.8vw, 2.9rem); font-weight: 700; letter-spacing: -.
 .areas li { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--text-2); font-size: .88rem; }
 .qrarg-copy > p:not(.lead) { color: var(--text-2); }
 .longshot { margin: 0; }
-.longshot-frame { position: relative; display: block; width: 100%; height: 560px; overflow: hidden; padding: 0; border: 0; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px rgba(0, 0, 0, .6); cursor: zoom-in; }
+.longshot-frame { position: relative; display: block; width: 100%; height: 560px; overflow: hidden; padding: 0; border: 0; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1px var(--line-2); cursor: zoom-in; }
 .longshot-frame img { width: 100%; transition: transform 9s cubic-bezier(.45, 0, .55, 1); }
 .longshot-frame:hover img, .longshot-frame:focus-visible img { transform: translateY(calc(-100% + 560px)); }
-.longshot-frame::after {
-  content: ""; position: absolute; inset: -5px; pointer-events: none;
-  background:
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 0 0 / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 100% 0 / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 0 100% / 9px 9px no-repeat,
-    radial-gradient(circle, var(--red) 3px, #fff 3.1px, #fff 4.4px, transparent 4.6px) 100% 100% / 9px 9px no-repeat;
-}
 .longshot figcaption { margin-top: 14px; color: var(--muted); font-size: .88rem; }
 
 /* ---------- FAQ ---------- */
