@@ -31,7 +31,7 @@
         '{0}:{1:00} min' -f [Math]::Floor($seconds / 60), [Math]::Floor($seconds % 60)
     }
 
-    # Draws the download line again in place:   Downloading...   ##########----------  42%  29.1 / 69.2 MB  5.3 MB/s  8 s left
+    # Draws the download line again in place:   Downloading...   ##########----------  42%  8 s left
     function Show-Bar([string]$label, [double]$fraction, [string]$text, [ConsoleColor]$color = 'White') {
         $width = 120
         try { $width = [Console]::WindowWidth } catch { }
@@ -84,9 +84,8 @@
                     if ($now - $oldest[0] -ge 300) { $rate = ($done - $oldest[1]) * 1000.0 / ($now - $oldest[0]) }
                     $fraction = 0.0
                     if ($size -gt 0) { $fraction = $done / [double]$size }
-                    $text = '{0,4}  {1} / {2} MB' -f ('{0}%' -f [Math]::Floor($fraction * 100)), (MB $done), (MB $size)
+                    $text = '{0,4}' -f ('{0}%' -f [Math]::Floor($fraction * 100))
                     if ($rate -gt 0) {
-                        $text += '  {0} MB/s' -f (MB $rate)
                         if ($size -gt $done) { $text += '  {0} left' -f (Duration (($size - $done) / $rate)) }
                     }
                     Show-Bar 'Downloading...' $fraction $text
@@ -125,7 +124,7 @@
         if ($live) { try { [Console]::CursorVisible = $false } catch { } }
         try { $download = Save-Download $asset.browser_download_url $file ([long]$asset.size) }
         finally { if ($live) { try { [Console]::CursorVisible = $true } catch { } } }
-        $summary = '{0} MB in {1} ({2} MB/s)' -f (MB $download.Bytes), (Duration $download.Seconds), (MB ($download.Bytes / $download.Seconds))
+        $summary = 'in {0}' -f (Duration $download.Seconds)
         if ($live) {
             Show-Bar 'Downloading...' 1 ('100%  ' + $summary) Green
             Write-Host ''

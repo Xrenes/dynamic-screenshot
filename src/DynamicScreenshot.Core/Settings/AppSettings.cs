@@ -56,7 +56,7 @@ public sealed record AppSettings
     public OverlayLook Look =>
         AutoOverlayLook ? OverlayLook.Automatic : new OverlayLook(BlurStrength, DimOpacity);
 
-    /// <summary>Folder for quick saves; empty means Pictures\QShot.</summary>
+    /// <summary>Folder for quick saves; empty means Pictures\Screenshots.</summary>
     public string SaveFolder { get; init; } = string.Empty;
 
     public ExportFormat DefaultFormat { get; init; } = ExportFormat.Png;

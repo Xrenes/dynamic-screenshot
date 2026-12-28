@@ -268,7 +268,7 @@
   };
   const installed = (width) => [
     span("t-dim", pad("Finding the latest QShot...", 37)) + span("t-ok", release.version),
-    bar(width, 1, `100%  ${mb(release.bytes)} MB in 6 s (${mb(release.bytes / 5.6)} MB/s)`, "t-ok"),
+    bar(width, 1, `100%  in 6 s`, "t-ok"),
     span("t-dim", pad("Checking the file is genuine...", 37)) + span("t-ok", "ok, it matches GitHub"),
     span("t-dim", pad("Installing for you (no admin)...", 37)) + span("t-ok", "done"),
     "", span("t-ok", "✓ QShot is installed and running."), span("t-white", "  Press PrtSc to take a screenshot."), span("t-dim", "  QShot waits by the clock (under ^) and starts with Windows."), "", span("t-dim", "Press any key to close this window."),
@@ -297,11 +297,11 @@
         const done = Math.min(total, rate * t * (0.92 + 0.08 * Math.sin(t * 3)));
         const share = done / total;
         const left = Math.max(1, Math.round((total - done) / rate));
-        lines[lines.length - 1] = bar(columns(out), share, `${String(Math.floor(share * 100) + "%").padStart(4)}  ${mb(done)} / ${mb(total)} MB  ${mb(rate)} MB/s  ${left} s left`, "t-white");
+        lines[lines.length - 1] = bar(columns(out), share, `${String(Math.floor(share * 100) + "%").padStart(4)}  ${left} s left`, "t-white");
         render();
         await sleep(150);
       }
-      lines[lines.length - 1] = bar(columns(out), 1, `100%  ${mb(total)} MB in ${Math.round(seconds)} s (${mb(rate)} MB/s)`, "t-ok");
+      lines[lines.length - 1] = bar(columns(out), 1, `100%  in ${Math.round(seconds)} s`, "t-ok");
       render();
       if (!(await step("Checking the file is genuine...", "ok, it matches GitHub", 600))) return;
       lines.push(span("t-dim", pad("Installing for you (no admin)...", 37)));

@@ -173,7 +173,7 @@
                                             <controls:IconGlyph Data="{StaticResource Icon.Folder}" IconSize="17"/>
                                         </Button>
                                     </Grid>
-                                    <Button x:Name="DefaultFolderButton" Style="{StaticResource LinkButton}" Content="Use the default folder (Pictures\QShot)"
+                                    <Button x:Name="DefaultFolderButton" Style="{StaticResource LinkButton}" Content="Use the default folder (Pictures\Screenshots)"
                                             Margin="0,10,0,0" Click="OnDefaultFolder"/>
                                 </StackPanel>
                             </Border>

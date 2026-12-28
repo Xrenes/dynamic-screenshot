@@ -11,7 +11,7 @@ internal static class AppPaths
 
     public static string LogDirectory { get; } = Path.Combine(DataDirectory, "logs");
 
-    /// <summary><c>Pictures\QShot</c> — the default folder for quick saves.</summary>
+    /// <summary><c>Pictures\Screenshots</c> — the default folder for quick saves.</summary>
     public static string DefaultSaveFolder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), ProductName);
+        Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
 }
