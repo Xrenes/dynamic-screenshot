@@ -116,6 +116,28 @@
         if (-not $asset) { throw 'The newest release has no installer file.' }
         Ok ($release.tag_name -replace '^v', '')
 
+        # Already here? The same or a newer version needs nothing; a copy installed for all users (with admin rights)
+        # can't be replaced from here, so say how to remove it instead of failing in Windows Installer.
+        $latest = [version](($release.tag_name -replace '^v', '') -replace '[^0-9.].*$', '')
+        $installed = @('HKCU:', 'HKLM:') | ForEach-Object {
+            Get-ChildItem "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ItemProperty $_.PSPath } |
+                Where-Object { $_.DisplayName -in 'QShot', 'Dynamic Screenshot' -and $_.DisplayVersion } |
+                ForEach-Object { [pscustomobject]@{ Version = [version]$_.DisplayVersion; AllUsers = $_.PSPath -like '*HKEY_LOCAL_MACHINE*' } }
+        } | Sort-Object Version -Descending | Select-Object -First 1
+        if ($installed -and $installed.Version -ge $latest) {
+            Write-Host ''
+            Write-Host "$([char]0x2713) QShot $($installed.Version.ToString(3)) is already installed. Nothing to do." -ForegroundColor Green
+            Write-Host '  Press PrtSc to take a screenshot.' -ForegroundColor White
+            return
+        }
+        if ($installed -and $installed.AllUsers) {
+            Write-Host ''
+            Write-Host "! QShot $($installed.Version.ToString(3)) is already on this PC, installed for all users." -ForegroundColor Yellow
+            Write-Host '  To get the new version, remove it in Settings > Apps > Installed apps, then run this again.' -ForegroundColor White
+            return
+        }
+
         $expected = if ($asset.digest -match '^sha256:([0-9a-fA-F]{64})$') { $Matches[1].ToLowerInvariant() } else { $null }
         if (-not $expected) { throw 'GitHub did not publish a fingerprint for this installer, so it cannot be checked.' }
 
