@@ -3,7 +3,7 @@ namespace DynamicScreenshot.App.Services;
 /// <summary>Where the app keeps its files. Everything stays local to this PC.</summary>
 internal static class AppPaths
 {
-    public const string ProductName = "Dynamic Screenshot";
+    public const string ProductName = "QShot";
 
     /// <summary><c>%LOCALAPPDATA%\DynamicScreenshot</c> — settings and logs.</summary>
     public static string DataDirectory { get; } = Path.Combine(
@@ -11,7 +11,7 @@ internal static class AppPaths
 
     public static string LogDirectory { get; } = Path.Combine(DataDirectory, "logs");
 
-    /// <summary><c>Pictures\Dynamic Screenshot</c> — the default folder for quick saves.</summary>
+    /// <summary><c>Pictures\QShot</c> — the default folder for quick saves.</summary>
     public static string DefaultSaveFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), ProductName);
 }

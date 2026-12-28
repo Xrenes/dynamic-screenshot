@@ -24,6 +24,21 @@ public sealed record AppSettings
 
     public HotkeyGesture Hotkey { get; init; } = HotkeyGesture.Default;
 
+    /// <summary>
+    /// The default screenshot app: Print Screen starts a capture (instead of Windows' own tool), next to
+    /// <see cref="Hotkey"/>. On from the first start after installing; it can be turned off in Settings.
+    /// </summary>
+    public bool IsDefaultScreenshotApp { get; init; } = true;
+
+    /// <summary>
+    /// Whether the default-app choice is settled: set on the first start (which makes it the default) or when Settings
+    /// is saved. From then on the app never changes <see cref="IsDefaultScreenshotApp"/> by itself.
+    /// </summary>
+    public bool DefaultAppAsked { get; init; }
+
+    /// <summary>The shortcut to show people: Print Screen once it is this app's, otherwise the chosen one.</summary>
+    public HotkeyGesture MainShortcut => IsDefaultScreenshotApp ? HotkeyGesture.PrintScreen : Hotkey;
+
     /// <summary>Blur radius applied to the desktop outside the selection (0 = no blur).</summary>
     public double BlurStrength { get; init; } = DefaultBlur;
 
@@ -31,17 +46,17 @@ public sealed record AppSettings
     public double DimOpacity { get; init; } = DefaultDim;
 
     /// <summary>
-    /// True (the default) until the user sets blur or dim themselves: each screen then gets the look that suits its
-    /// resolution and scale (<see cref="OverlayLook.ForDisplay"/>) and <see cref="BlurStrength"/> and
+    /// True (the default) until the user sets blur or dim themselves: every screen then gets
+    /// <see cref="OverlayLook.Automatic"/>, and <see cref="BlurStrength"/> and
     /// <see cref="DimOpacity"/> are not used.
     /// </summary>
     public bool AutoOverlayLook { get; init; } = true;
 
-    /// <summary>The blur and dim to use on a display of this height (physical pixels) and scale.</summary>
-    public OverlayLook LookFor(int heightPixels, double scale) =>
-        AutoOverlayLook ? OverlayLook.ForDisplay(heightPixels, scale) : new OverlayLook(BlurStrength, DimOpacity);
+    /// <summary>The blur and dim to use around the selected area, the same on every display.</summary>
+    public OverlayLook Look =>
+        AutoOverlayLook ? OverlayLook.Automatic : new OverlayLook(BlurStrength, DimOpacity);
 
-    /// <summary>Folder for quick saves; empty means Pictures\Dynamic Screenshot.</summary>
+    /// <summary>Folder for quick saves; empty means Pictures\QShot.</summary>
     public string SaveFolder { get; init; } = string.Empty;
 
     public ExportFormat DefaultFormat { get; init; } = ExportFormat.Png;
@@ -66,14 +81,14 @@ public sealed record AppSettings
 
     public bool ShowWelcome { get; init; } = true;
 
-    /// <summary>Left-clicking the tray icon opens settings or starts a capture (an open editor is always shown first).</summary>
+    /// <summary>Left-clicking the tray icon opens settings or starts a capture.</summary>
     public TrayClickAction TrayClick { get; init; } = TrayClickAction.OpenSettings;
-
-    /// <summary>When false (the default) editor windows have no taskbar button and minimize to the tray.</summary>
-    public bool ShowEditorInTaskbar { get; init; }
 
     /// <summary>Tools removed from the editor toolbar. Select can never be hidden.</summary>
     public EditorToolSet HiddenTools { get; init; }
+
+    /// <summary>Colors picked with the color picker, shown after the standard ones ("#1E90FF,#FFAA00").</summary>
+    public string CustomColors { get; init; } = string.Empty;
 
     /// <summary>Starting color for pen, arrow, shape, text and step annotations.</summary>
     public ArgbColor AnnotationColor { get; init; } = DefaultAnnotationColor;
@@ -103,6 +118,7 @@ public sealed record AppSettings
         PdfOrientation = Enum.IsDefined(PdfOrientation) ? PdfOrientation : PageOrientation.Auto,
         TrayClick = Enum.IsDefined(TrayClick) ? TrayClick : TrayClickAction.OpenSettings,
         HiddenTools = HiddenTools.With(EditorTool.Select, false),
+        CustomColors = Editing.CustomColors.Normalize(CustomColors),
         AnnotationColor = AnnotationColor.WithAlpha(255),
         TextFont = NormalizeFont(TextFont),
         TextSize = ClampFinite(TextSize, MinTextSize, MaxTextSize, DefaultTextSize),

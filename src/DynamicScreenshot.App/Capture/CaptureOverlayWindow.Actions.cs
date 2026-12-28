@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,8 +10,8 @@ using DynamicScreenshot.Core.Export;
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// Lightshot's action bar under the area, with Dynamic Screenshot's own actions in place of the online ones: grab text,
-/// copy all the text, open in the editor, print, copy, save and close. Copy and Save open small option panels (size;
+/// Lightshot's action bar under the area, with QShot's own actions in place of the online ones: grab text,
+/// copy all the text, open in the editor, print, copy, save and close. Save and Share open small option panels (size;
 /// format, quality and PDF layout, quick save or save as), so nothing needs the editor. Each action finishes with what
 /// was drawn on the area; stopped mid-capture, it takes the whole long screenshot. The app then copies, saves, prints
 /// or reads it once the overlay is gone.
@@ -27,19 +28,15 @@ internal partial class CaptureOverlayWindow
 
     private void OnCopyTextClick(object sender, RoutedEventArgs e) => CopyText();
 
-    private void OnEditClick(object sender, RoutedEventArgs e) => OpenInEditor();
-
     private void OnPrintClick(object sender, RoutedEventArgs e) => Print();
 
-    private void OnCopyClick(object sender, RoutedEventArgs e) => ToggleOutputPanel("copy");
+    private void OnCopyClick(object sender, RoutedEventArgs e) => CopyToClipboard();
 
     private void OnSaveClick(object sender, RoutedEventArgs e) => ToggleOutputPanel("save");
 
     private void OnShareClick(object sender, RoutedEventArgs e) => ToggleOutputPanel("share");
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => _coordinator.Cancel();
-
-    private void OpenInEditor() => Finish(CaptureAction.Edit);
 
     private void CopyToClipboard() => Finish(CaptureAction.Copy);
 
@@ -69,14 +66,40 @@ internal partial class CaptureOverlayWindow
         }
 
         CommitTextEditing();
-        var area = _selection.Intersect(MonitorArea);
+        var area = _selection.Intersect(DesktopLocal);
         if (area.IsEmpty)
         {
             return;
         }
 
-        var start = new EditorStart(_options, _toolInfo?.Tool ?? EditorTool.Select);
-        _coordinator.Complete(new CaptureResult(Document.Crop(area), action, ToScreen(area), start, savePath, export));
+        var document = MonitorArea.Contains(area)
+            ? Document.Crop(area)
+            : new EditorDocument( // across displays: the picture comes from the whole desktop, the drawings come along
+                _coordinator.CropDesktop(ToScreen(area)),
+                Document.Annotations.Select(a => a.Offset(-area.X, -area.Y)).ToImmutableList());
+        _coordinator.Complete(new CaptureResult(document, action, ToScreen(area), savePath, export));
+    }
+
+    /// <summary>Ctrl + Enter with nothing selected: every display in one picture, laid out as they are arranged.</summary>
+    private void SaveAllDisplays()
+    {
+        if (_coordinator.DesktopImage is not { } desktop)
+        {
+            return;
+        }
+
+        string folder = SettingsStore.ResolveSaveFolder(_settings);
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Could not create {folder}.", ex);
+        }
+
+        string path = Path.Combine(folder, ExportFileNames.Suggest(DateTime.Now, _saveFormat));
+        _coordinator.Complete(new CaptureResult(EditorDocument.Create(desktop), CaptureAction.Save, _coordinator.Desktop, path, CurrentExport()));
     }
 
     // ---- save and copy options ----
@@ -177,8 +200,7 @@ internal partial class CaptureOverlayWindow
     private StackPanel BuildOutputPanel(string kind) => kind switch
     {
         "save" => BuildSavePanel(),
-        "share" => BuildSharePanel(),
-        _ => BuildCopyPanel(),
+        _ => BuildSharePanel(),
     };
 
     /// <summary>Share with: each opens its app when installed, otherwise its website, with the picture ready to paste.</summary>
@@ -229,20 +251,6 @@ internal partial class CaptureOverlayWindow
         System.Windows.Automation.AutomationProperties.SetName(button, $"Share with {target.Name}");
         button.Click += (_, _) => Finish(CaptureAction.Share, target.Id);
         return button;
-    }
-
-    private StackPanel BuildCopyPanel()
-    {
-        var panel = OutputPanel("Copy");
-        panel.Children.Add(PanelButton("Copy image", "Ctrl+C", accent: true, () => Finish(CaptureAction.Copy, export: CurrentExport() with { Scale = 1 })));
-        panel.Children.Add(PanelButton("Copy at half size", null, accent: false, () => Finish(CaptureAction.Copy, export: CurrentExport() with { Scale = 0.5 })));
-        panel.Children.Add(PanelButton("Copy all the text", "Ctrl+Shift+C", accent: false, CopyText));
-        panel.Children.Add(PanelButton("Grab some text…", null, accent: false, () =>
-        {
-            CloseOutputPanel();
-            SetTextGrab(true);
-        }));
-        return panel;
     }
 
     /// <summary>Saves straight to the screenshots folder with the chosen options.</summary>
@@ -350,26 +358,6 @@ internal partial class CaptureOverlayWindow
         }
 
         return new Border { Style = Res<Style>("SegmentHost"), Child = stack };
-    }
-
-    private static Button PanelButton(string text, string? shortcut, bool accent, Action click)
-    {
-        var content = new Grid { MinWidth = 200 };
-        content.Children.Add(new TextBlock { Text = text });
-        if (shortcut is not null)
-        {
-            content.Children.Add(new TextBlock { Text = shortcut, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 0, 0, 0) });
-        }
-
-        var button = new Button
-        {
-            Content = content,
-            Style = Res<Style>(accent ? "AccentButton" : "SecondaryButton"),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        button.Click += (_, _) => click();
-        return button;
     }
 
     private static T Res<T>(string key) => (T)Application.Current.FindResource(key);

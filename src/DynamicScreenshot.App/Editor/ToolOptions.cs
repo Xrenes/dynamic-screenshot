@@ -34,7 +34,7 @@ internal static class Palette
 }
 
 /// <summary>How a new editor starts: the options and the tool carried over from the capture overlay.</summary>
-internal sealed record EditorStart(ToolOptions Options, EditorTool Tool);
+
 
 /// <summary>The range a thickness or size slider covers, and how much one mouse-wheel notch changes it.</summary>
 internal readonly record struct SizeRange(double Minimum, double Maximum, double Step)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -100,20 +101,6 @@ internal static partial class UiFlowTests
         await DirectionCaseAsync(folder, horizontal: false, check, notes, "right then down", (overlay, area) =>
             RightThenDownAsync(overlay, area, check, "right then down"));
 
-        await DirectionCaseAsync(
-            folder,
-            horizontal: false,
-            check,
-            notes,
-            "editor in front",
-            async (overlay, area) =>
-            {
-                await InputDriver.KeysAsync(InputDriver.Down);
-                await WheelOverAreaAsync(area, notches: 3);
-                check.Expect(await WaitUntil(() => LiveLength(overlay, vertical: true) > area.Height, TimeSpan.FromSeconds(10)), "editor in front: the page that was behind the editor is captured");
-            },
-            coverWith: area => CoverWithEditorAsync(folder, area, check));
-
         return check.Result(string.Join("; ", notes) + ".");
     }
 
@@ -177,6 +164,170 @@ internal static partial class UiFlowTests
 
         _drawCheck = null;
         return check.Result(string.Join("; ", notes) + ".");
+    }
+
+    /// <summary>
+    /// The Start and Stop stamps: capture too much, scroll back, stamp the start on a line of the page, scroll on, stamp
+    /// the stop. The result begins with exactly the line that was clicked and ends with exactly the other.
+    /// </summary>
+    public static async Task<(bool Passed, string Details)> OverlayStartStopAsync(string folder)
+    {
+        var check = new Checklist();
+        var notes = new List<string>();
+        PixelBuffer? startView = null;
+        PixelBuffer? stopView = null;
+        int whole = 0;
+        int startLine = 0;
+        int stopLine = 0;
+        await DirectionCaseAsync(folder, horizontal: false, check, notes, "start and stop", async (overlay, area) =>
+        {
+            startLine = (int)(area.Height * 0.4);
+            stopLine = (int)(area.Height * 0.7);
+            check.Expect(!overlay.MarkStartButton.IsVisible && !overlay.MarkStopButton.IsVisible, "no stamps while scrolling is locked");
+            ExpectNoTextUnder(overlay, area, check, "area selected");
+            await InputDriver.ClickAsync(Center(overlay.ScanButton));
+            check.Expect(await WaitUntil(() => overlay.IsCapturingLive, TimeSpan.FromSeconds(3)), "the lock unlocks scrolling");
+            check.Expect(await WaitUntil(() => overlay.MarkStartButton.IsVisible && !overlay.LiveStatus.IsVisible, TimeSpan.FromSeconds(3)), "the stamps show in the capture bar, instead of the text");
+            ExpectNoTextUnder(overlay, area, check, "unlocked");
+            await ScrollPageAsync(overlay, area, 8);
+            ExpectNoTextUnder(overlay, area, check, "after scrolling");
+            whole = LiveLength(overlay, vertical: true);
+            check.Expect(whole > area.Height * 1.5, $"too much is captured ({whole} px)");
+
+            await ScrollPageAsync(overlay, area, -5);
+            startView = ScreenCapture.Capture(area);
+            await InputDriver.ClickAsync(Center(overlay.MarkStartButton));
+            check.Expect(overlay.ArmedStamp == StampKind.Start && overlay.Marks.IsEmpty, "Start is picked and waits for a click on the page");
+            await InputDriver.ClickAsync(new Point(area.X + (area.Width / 2), area.Y + startLine));
+            check.Expect(await WaitUntil(() => overlay.Marks.Start is not null, TimeSpan.FromSeconds(3)), $"a click on the page stamps the start there ({overlay.Marks})");
+            check.Expect(overlay.ArmedStamp is null && LiveLength(overlay, vertical: true) < whole, "the size shows what is left");
+            await Task.Delay(300);
+            check.Expect(ScreenCapture.Capture(area).ContentEquals(startView), "the stamp isn't in the captured picture");
+
+            // Picked before scrolling on: the wheel still scrolls the page.
+            int? start = overlay.Marks.Start;
+            await InputDriver.ClickAsync(Center(overlay.MarkStopButton));
+            await ScrollPageAsync(overlay, area, 5);
+            stopView = ScreenCapture.Capture(area);
+            check.Expect(!stopView.ContentEquals(startView), "with a stamp in hand the wheel still scrolls the page");
+            await InputDriver.ClickAsync(new Point(area.X + (area.Width / 2), area.Y + stopLine));
+            check.Expect(await WaitUntil(() => overlay.IsCapturePausedForDrawing, TimeSpan.FromSeconds(3)), "Stop is stamped and scrolling locks");
+            check.Expect(overlay.Marks.Start == start && overlay.Marks.Stop > start, $"both are stamped ({overlay.Marks})");
+            ExpectNoTextUnder(overlay, area, check, "locked");
+            check.Expect(!overlay.Hud.IsVisible && !overlay.LiveSize.IsVisible && !overlay.SizeLabel.IsVisible, "locked: no capture bar and no text by the area");
+            SavePicture(overlay.PreviewImage.Source as BitmapSource, Path.Combine(folder, "ui-stamps-preview.png"));
+        }, fromTop: false);
+
+        if (_lastDirectionResult is { } result && startView is not null && stopView is not null)
+        {
+            var image = result.Image;
+            check.Expect(image.Height < whole, $"the result is shorter than everything captured ({image.Height} of {whole} px)");
+            const int edge = 24; // the test window's rounded corners show through at the far edges
+
+            bool Same(PixelBuffer view, int at)
+            {
+                var strip = new PixelRect(edge, 0, Math.Min(image.Width, view.Width) - (2 * edge), view.Height);
+                return at >= 0 && image.Height >= at + view.Height
+                    && Enumerable.Range(0, 1 + view.Width - image.Width).Any(trimmed => // columns trimmed off the left edge
+                        image.Crop(strip with { Y = at }).ContentEquals(view.Crop(strip with { X = edge + trimmed })));
+            }
+
+            var below = startView.CropRows(startLine, startView.Height - startLine);
+            var above = stopView.CropRows(stopView.Height / 4, stopLine - (stopView.Height / 4)); // without the sticky header
+            check.Expect(Same(below, 0), "it begins with exactly the line stamped as the start");
+            check.Expect(Same(above, image.Height - above.Height), "it ends with exactly the line stamped as the stop");
+        }
+
+        return check.Result(string.Join("; ", notes) + ".");
+    }
+
+    /// <summary>No words on the area or anywhere below it (the bars there have icons only).</summary>
+    private static void ExpectNoTextUnder(CaptureOverlayWindow overlay, PixelRect area, Checklist check, string when)
+    {
+        var texts = Descendants<TextBlock>(overlay)
+            .Where(text => text.IsVisible && text.ActualWidth > 0 && !string.IsNullOrWhiteSpace(text.Text))
+            .Where(text =>
+            {
+                var at = text.PointToScreen(new Point(0, 0));
+                return at.Y >= area.Y && at.X < area.Right && at.X + text.ActualWidth > area.X;
+            })
+            .Select(text => text.Text)
+            .ToList();
+        check.Expect(texts.Count == 0, $"{when}: no text on or under the area ({string.Join(" | ", texts)})");
+    }
+
+    /// <summary>Sideways: a Start placed before scrolling stays on its spot when the page then goes sideways.</summary>
+    public static async Task<(bool Passed, string Details)> OverlayStartStopSidewaysAsync(string folder)
+    {
+        var check = new Checklist();
+        var notes = new List<string>();
+        PixelBuffer? startView = null;
+        int startLine = 0;
+        int length = 0;
+        await DirectionCaseAsync(folder, horizontal: true, check, notes, "start and stop sideways", async (overlay, area) =>
+        {
+            startLine = (int)(area.Width * 0.4);
+            await InputDriver.ClickAsync(Center(overlay.ScanButton));
+            check.Expect(await WaitUntil(() => overlay.IsCapturingLive && overlay.MarkStartButton.IsVisible, TimeSpan.FromSeconds(3)), "the lock unlocks scrolling");
+            await Task.Delay(700);
+            startView = ScreenCapture.Capture(area);
+            await InputDriver.ClickAsync(Center(overlay.MarkStartButton));
+            await InputDriver.ClickAsync(new Point(area.X + startLine, area.Y + (area.Height / 2)));
+            check.Expect(await WaitUntil(() => overlay.Marks.Start is not null, TimeSpan.FromSeconds(3)), "Start is stamped before anything scrolled");
+
+            var middle = new Point(area.X + (area.Width / 2), area.Y + (area.Height / 2));
+            for (int i = 0; i < 6; i++)
+            {
+                await InputDriver.WheelAsync(middle, -InputDriver.Notch, shift: true); // over the page itself
+                await Task.Delay(500);
+            }
+
+            await Task.Delay(700);
+            check.Expect(overlay.CaptureAxis == StitchAxis.Horizontal, "the capture follows the page sideways");
+            check.Expect(Math.Abs((overlay.Marks.Start ?? -99) - startLine) <= 1, $"Start stays on the spot that was clicked ({overlay.Marks.Start}, clicked {startLine})");
+            await InputDriver.ClickAsync(Center(overlay.MarkStopButton));
+            await InputDriver.ClickAsync(new Point(area.X + (area.Width * 0.7), area.Y + (area.Height / 2)));
+            check.Expect(await WaitUntil(() => overlay.IsCapturePausedForDrawing, TimeSpan.FromSeconds(3)), "Stop is stamped and scrolling locks");
+            length = (overlay.Marks.Stop - overlay.Marks.Start) ?? 0;
+            SavePicture(overlay.PreviewImage.Source as BitmapSource, Path.Combine(folder, "ui-stamps-preview-sideways.png"));
+        }, fromTop: false);
+
+        if (_lastDirectionResult is { } result && startView is not null)
+        {
+            var image = result.Image;
+            check.Expect(length > 0 && image.Width == length, $"exactly the part between the stamps is kept ({image.Width} of {length} px)");
+            var strip = new PixelRect(startLine, startView.Height / 4, Math.Min(200, image.Width), startView.Height / 4);
+            check.Expect(
+                Enumerable.Range(0, 1 + startView.Height - image.Height).Any(trimmed => strip.Y - trimmed >= 0
+                    && image.Crop(new PixelRect(0, strip.Y - trimmed, strip.Width, strip.Height)).ContentEquals(startView.Crop(strip))),
+                "it begins with exactly the column stamped as the start");
+        }
+
+        return check.Result(string.Join("; ", notes) + ".");
+    }
+
+    private static void SavePicture(BitmapSource? picture, string path)
+    {
+        if (picture is not null)
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(picture));
+            using var file = File.Create(path);
+            encoder.Save(file);
+        }
+    }
+
+    /// <summary>Turns the wheel over the page (up when negative) and waits for the capture to settle.</summary>
+    private static async Task ScrollPageAsync(CaptureOverlayWindow overlay, PixelRect area, int notches)
+    {
+        var middle = new Point(area.X + (area.Width / 2), area.Y + (area.Height / 2));
+        for (int i = 0; i < Math.Abs(notches); i++)
+        {
+            await InputDriver.WheelAsync(middle, notches > 0 ? -InputDriver.Notch : InputDriver.Notch);
+            await Task.Delay(500);
+        }
+
+        await Task.Delay(700);
     }
 
     /// <summary>A 48 × 16 patch at a mark's anchor (clipped to the image), to compare content under it.</summary>
@@ -281,7 +432,8 @@ internal static partial class UiFlowTests
         List<string> notes,
         string name,
         Func<CaptureOverlayWindow, PixelRect, Task> drive,
-        Func<PixelRect, Task<Window>>? coverWith = null)
+        Func<PixelRect, Task<Window>>? coverWith = null,
+        bool fromTop = true)
     {
         _lastDirectionResult = null;
         var fixture = await StartFixtureAsync(folder, horizontal);
@@ -303,7 +455,7 @@ internal static partial class UiFlowTests
             await Task.Delay(700);
             if (cover is not null)
             {
-                check.Expect(!cover.IsVisible, $"{name}: the editor steps aside during the capture, so the page behind it can be selected");
+                check.Expect(!cover.IsVisible, $"{name}: the app's window steps aside during the capture, so the page behind it can be selected");
             }
 
             await InputDriver.DragAsync(new Point(area.X, area.Y), new Point(area.Right, area.Bottom));
@@ -320,12 +472,12 @@ internal static partial class UiFlowTests
             _lastDirectionResult = result;
             if (cover is not null)
             {
-                check.Expect(await WaitUntil(() => cover.IsVisible, TimeSpan.FromSeconds(2)), $"{name}: the editor comes back after the capture");
+                check.Expect(await WaitUntil(() => cover.IsVisible, TimeSpan.FromSeconds(2)), $"{name}: the app's window comes back after the capture");
             }
 
             Save(result.Image, folder, $"ui-direction-{name.Replace(' ', '-')}.png");
             double scale = Monitors.FromPoint(Monitors.GetAll(), area.X, area.Y).Scale;
-            var (rowsOk, rows, details) = ScrollFixtureWindow.VerifyPartial(result.Image, scale, horizontal);
+            var (rowsOk, rows, details) = ScrollFixtureWindow.VerifyPartial(result.Image, scale, horizontal, fromTop);
             bool grew = horizontal ? result.Image.Width > area.Width : result.Image.Height > area.Height;
             check.Expect(rowsOk && grew, $"{name}: {details} ({result.Image.Width}×{result.Image.Height} from {area.Width}×{area.Height})");
             notes.Add($"{name}: {rows} {(horizontal ? "columns" : "rows")}, {result.Image.Width}×{result.Image.Height} px");
@@ -333,10 +485,7 @@ internal static partial class UiFlowTests
         finally
         {
             coordinator.Cancel();
-            if (cover is EditorWindow editor)
-            {
-                editor.DiscardAndClose();
-            }
+            cover?.Close();
 
             try
             {
@@ -393,23 +542,6 @@ internal static partial class UiFlowTests
         {
             coordinator.Cancel();
         }
-    }
-
-    /// <summary>An open editor, as after an earlier capture, placed right over the test page.</summary>
-    private static async Task<Window> CoverWithEditorAsync(string folder, PixelRect area, Checklist check)
-    {
-        double scale = Monitors.FromPoint(Monitors.GetAll(), area.X, area.Y).Scale;
-        var editor = new EditorWindow(SampleImage(500, 360), new TestEditorHost(folder), area) { Topmost = true };
-        editor.Show();
-        await Task.Delay(600);
-        editor.Left = (area.X / scale) - 16;
-        editor.Top = (area.Y / scale) - 16;
-        editor.Width = (area.Width / scale) + 32;
-        editor.Height = (area.Height / scale) + 32;
-        await Task.Delay(400);
-        var under = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = area.X + (area.Width / 2), Y = area.Y + (area.Height / 2) });
-        check.Expect(under == new WindowInteropHelper(editor).Handle, "editor in front: an open editor covers the page before the capture");
-        return editor;
     }
 
     /// <summary>Starts the scrolling test page in its own process ("another app") and reads where its content is.</summary>

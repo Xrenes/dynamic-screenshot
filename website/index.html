@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QShot: screenshots that scroll, by QRARG</title>
+  <meta name="description" content="QShot is a fast screenshot app for Windows: select any area, draw on it, and capture long pages that scroll. Press PrtSc and go. Free, private, made by QRARG.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="QShot: screenshots that scroll">
+  <meta property="og:description" content="Select, mark up and capture whole scrolling pages on Windows. Press PrtSc and go.">
+  <meta property="og:image" content="assets/shots/qrarg-drawn.webp">
+  <link rel="icon" href="assets/brand/favicon.ico" sizes="32x32">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml"><!-- white in a dark browser, red in a light one -->
+  <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
+  <link rel="preload" as="image" href="assets/shots/hero-page.webp">
+  <link rel="stylesheet" href="styles.css">
+  <script src="scene.js" defer></script>
+  <script src="demo.js" defer></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <!-- QShot's own icons (Themes/Icons.xaml in the app), drawn on a 24 × 24 grid as round strokes. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M5.5,3.5 L5.5,18.5 L9.6,14.6 L12.4,20.6 L14.9,19.4 L12.1,13.6 L17.8,13.6 Z"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M16.2,3.8 L20.2,7.8 L8.6,19.4 L3.6,20.4 L4.6,15.4 Z M13.6,6.4 L17.6,10.4"/></symbol>
+    <symbol id="i-marker" viewBox="0 0 24 24"><path d="M14.5,3.5 L20.5,9.5 L12,18 L6,12 Z M6,12 L3.5,18.5 L5.5,20.5 L12,18 M14,21 H21"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5,19 L19,5 M10,5 H19 V14"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24"><path d="M4,6 H20 V18 H4 Z"/></symbol>
+    <symbol id="i-ellipse" viewBox="0 0 24 24"><path d="M20,12 A8,6 0 1 1 4,12 A8,6 0 1 1 20,12 Z"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M5,19 L19,5"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5,7 V4.5 H19 V7 M12,4.5 V19.5 M9,19.5 H15"/></symbol>
+    <symbol id="i-step" viewBox="0 0 24 24"><path d="M20.5,12 A8.5,8.5 0 1 1 3.5,12 A8.5,8.5 0 1 1 20.5,12 Z M10.2,9.2 L12.6,7.6 V16.4 M10.2,16.4 H15"/></symbol>
+    <symbol id="i-blur" viewBox="0 0 24 24"><path d="M12,3 C12,3 5.5,10.2 5.5,14.5 A6.5,6.5 0 0 0 18.5,14.5 C18.5,10.2 12,3 12,3 Z M9,15 A3,3 0 0 0 12,18"/></symbol>
+    <symbol id="i-redact" viewBox="0 0 24 24"><path d="M3.5,7.5 H20.5 V16.5 H3.5 Z M7.5,16.5 L12.5,7.5 M12.5,16.5 L17.5,7.5"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.5,20 H20 M5,16.5 L13.8,7.7 A2,2 0 0 1 16.6,7.7 L19.3,10.4 A2,2 0 0 1 19.3,13.2 L12.5,20 H8.5 L5,16.5 Z M9.5,12 L15,17.5"/></symbol>
+    <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M12,3.4 L14.3,9.4 L20.8,9.8 L15.7,13.8 L17.4,20 L12,16.5 L6.6,20 L8.3,13.8 L3.2,9.8 L9.7,9.4 Z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9,14 L4,9 L9,4 M4,9 H14.5 A5.5,5.5 0 0 1 14.5,20 H11"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9,9 H20 V20 H9 Z M15,9 V4 H4 V15 H9"/></symbol>
+    <symbol id="i-textscan" viewBox="0 0 24 24"><path d="M3.5,8 V3.5 H8 M16,3.5 H20.5 V8 M20.5,16 V20.5 H16 M8,20.5 H3.5 V16 M8,8.5 H16 M12,8.5 V16"/></symbol>
+    <symbol id="i-textgrab" viewBox="0 0 24 24"><path d="M3.5,6.5 V3.5 H6.5 M10,3.5 H14 M17.5,3.5 H20.5 V6.5 M20.5,10 V14 M20.5,17.5 V20.5 H17.5 M14,20.5 H10 M6.5,20.5 H3.5 V17.5 M3.5,14 V10 M10,8 H14 M12,8 V16 M10,16 H14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12,15 V3.5 M7.5,8 L12,3.5 L16.5,8 M8,11 H5.5 V20.5 H18.5 V11 H16"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12,3.5 V15 M7.5,10.5 L12,15 L16.5,10.5 M4.5,16.5 V20 H19.5 V16.5"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7,8 V3.5 H17 V8 M6.5,17 H4.5 V9.5 A1.5,1.5 0 0 1 6,8 H18 A1.5,1.5 0 0 1 19.5,9.5 V17 H17.5 M7,13.5 H17 V20.5 H7 Z M16,11 H16.1"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4,7 H11 M15,7 H20 M4,17 H7 M11,17 H20 M13,9 A2,2 0 1 1 13,5 A2,2 0 1 1 13,9 Z M9,19 A2,2 0 1 1 9,15 A2,2 0 1 1 9,19 Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5,12.5 L10,17.5 L19,7.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6,6 L18,18 M18,6 L6,18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6,11 H18 V20 H6 Z M8.5,11 V8 A3.5,3.5 0 0 1 15.5,8 V11 M12,14.5 V16.5"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><path d="M6,11 H18 V20 H6 Z M8.5,11 V8 A3.5,3.5 0 0 1 15.3,6.8 M12,14.5 V16.5"/></symbol>
+    <symbol id="i-markstamp" viewBox="0 0 24 24"><path d="M10,13.5 C10,11 8.2,9.8 8.2,7.3 A3.8,3.8 0 0 1 15.8,7.3 C15.8,9.8 14,11 14,13.5 M5,13.5 H19 V17 H5 Z M5,20.5 H19"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5,7 V18.5 H20.5 V8.5 H11.5 L9.5,5.5 H3.5 Z"/></symbol>
+    <symbol id="i-autodown" viewBox="0 0 24 24"><path d="M7,4.5 L12,9.5 L17,4.5 M7,11.5 L12,16.5 L17,11.5 M6,20.5 H18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12,5 V19 M5,12 H19"/></symbol>
+    <symbol id="i-area" viewBox="0 0 24 24"><path d="M4,9 V4 H9 M15,4 H20 V9 M20,15 V20 H15 M9,20 H4 V15"/></symbol>
+    <symbol id="i-color" viewBox="0 0 24 24"><path d="M20,12 A8,8 0 1 1 4,12 A8,8 0 1 1 20,12 Z M12,4 V20"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6,3 H15 L19,7 V21 H6 Z M14,3 V8 H19"/></symbol>
+    <symbol id="i-displays" viewBox="0 0 24 24"><path d="M2.5,5 H11 V12 H2.5 Z M13,5 H21.5 V12 H13 Z M6,16 H18 M9,19 H15"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M3,7 H21 V19 H3 Z M7,11 H9 M11,11 H13 M15,11 H17 M8,15 H16"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12,3 L19,6 V12 C19,16.2 16,19.4 12,21 C8,19.4 5,16.2 5,12 V6 Z"/></symbol>
+    <symbol id="i-ready" viewBox="0 0 24 24"><path d="M20,12 A8,8 0 1 1 17.7,6.3 M20,4 V9 H15"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M15.5,15.5 L20,20 M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M10.5,7.5 V13.5 M7.5,10.5 H13.5"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3,9 A13,13 0 0 1 21,9 M6,12.5 A8.5,8.5 0 0 1 18,12.5 M9,16 A4,4 0 0 1 15,16 M12,19.5 V19.6"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4,9.5 H8 L13,5 V19 L8,14.5 H4 Z M16.5,9 A4,4 0 0 1 16.5,15 M19,6.5 A7.5,7.5 0 0 1 19,17.5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6,15 L12,9 L18,15"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7,18 H17.5 A4,4 0 0 0 17,10 A5.5,5.5 0 0 0 6.4,11.3 A3.4,3.4 0 0 0 7,18 Z M4,4 L20,20"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <!-- ================= Navigation ================= -->
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="QShot, back to the top">
+        <img src="assets/brand/qshot-white.png" alt="" width="40" height="40">
+        <span>QShot</span>
+      </a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#try">Try it</a>
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#install">Install</a>
+        <a href="#qrarg">QRARG</a>
+      </nav>
+      <a class="btn btn-red btn-sm" href="#download">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= Hero ================= -->
+    <section class="hero" id="top">
+      <canvas class="hero-field" aria-hidden="true"></canvas>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <a class="made-by" href="#qrarg"><img src="assets/brand/qrarg-logo.jpg" alt="" width="26" height="26">Made by QRARG</a>
+          <h1>Screenshots that scroll.</h1>
+          <p class="lead">
+            Press <kbd>PrtSc</kbd>, drag over anything and mark it up. When the page is longer than your screen, press
+            <kbd>↓</kbd> and QShot scrolls it for you, stitching one clean picture.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-red" href="#download">
+              <svg class="win-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
+              Download for Windows
+            </a>
+            <a class="btn btn-ghost" href="#try">Try it on this page</a>
+          </div>
+          <ul class="hero-points">
+            <li><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Free</li>
+            <li><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>No account</li>
+            <li><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Nothing leaves your PC</li>
+          </ul>
+        </div>
+
+        <figure class="layers together" data-layers tabindex="0" aria-describedby="layers-caption">
+          <div class="layers-tilt">
+            <div class="layers-stage">
+              <div class="sheet sheet-page">
+                <img src="assets/shots/hero-page.webp" width="1440" height="742" alt="QRARG's Projects page, under QShot: a white frame with red handles around the page's heading, QShot's tool bar beside it and its action bar below, with a box, an arrow, numbered steps, a label and a yellow marker drawn on it.">
+                <span class="sheet-tag">The page</span>
+              </div>
+              <div class="sheet sheet-overlay">
+                <img src="assets/shots/hero-overlay.webp" width="1440" height="742" alt="">
+                <span class="sheet-tag">QShot's overlay</span>
+              </div>
+              <div class="sheet sheet-marks">
+                <img src="assets/shots/hero-marks.webp" width="1440" height="742" alt="">
+                <span class="sheet-tag">Your marks</span>
+              </div>
+            </div>
+          </div>
+          <figcaption id="layers-caption">A real capture of QRARG's Projects page. Point at it, or tap it, to put its layers together.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ================= Try it ================= -->
+    <section class="section" id="try">
+      <div class="wrap">
+        <div class="head">
+          <h2>Try it right here</h2>
+          <p>This is QRARG's Projects page, frozen the way QShot freezes your screen when you press PrtSc. Drag over it to pick an area, then draw, copy or save. Press <kbd>↓</kbd> to watch a scrolling capture.</p>
+        </div>
+        <div class="demo-shell">
+          <div class="demo-scroll">
+            <div class="demo" data-demo tabindex="0" role="application" aria-roledescription="screenshot demo"
+                 aria-label="A frozen picture of QRARG's Projects page. Drag over it to pick an area; the tools and keys are listed beside it.">
+              <canvas class="demo-canvas"></canvas>
+            </div>
+            <p class="demo-status" data-demo-status role="status">Drag over the page to pick an area.</p>
+            <p class="demo-touch">QShot is a Windows app, so this works best with a mouse.</p>
+            <div class="demo-keys" aria-label="Keys">
+              <span><kbd>Enter</kbd>Save</span>
+              <span><kbd>Ctrl</kbd>+<kbd>C</kbd>Copy</span>
+              <span><kbd>Ctrl</kbd>+<kbd>Z</kbd>Undo</span>
+              <span><kbd>↓</kbd>Scrolling capture</span>
+              <span><kbd>Shift</kbd>Straight lines, squares, circles</span>
+              <span>Mouse wheel over the area: size</span>
+              <span><kbd>Esc</kbd>Step back</span>
+            </div>
+          </div>
+          <aside class="demo-side" aria-label="Tools">
+            <div class="demo-now" data-demo-now aria-live="polite">
+              <div class="demo-now-head">
+                <span class="demo-now-icon"><svg class="ic" aria-hidden="true"><use href="#i-area"/></svg></span>
+                <h3>Pick an area</h3>
+              </div>
+              <p>Drag over the page. Click a panel to take all of it, or press <kbd>Enter</kbd> for the whole screen.</p>
+            </div>
+            <div class="demo-tools" data-demo-tools></div>
+            <button class="demo-reset" type="button" data-demo-reset>Start over</button>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Download ================= -->
+    <section class="section alt" id="download">
+      <div class="wrap">
+        <div class="head">
+          <h2>Get QShot</h2>
+          <p>Windows is ready now. Linux and Android are on the way.</p>
+        </div>
+        <div class="platforms">
+          <article class="platform live">
+            <div class="platform-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
+            </div>
+            <h3>Windows</h3>
+            <p class="status ok">Available now, <span data-latest-version>the latest version</span></p>
+            <p>Windows 10 and 11, 64-bit. No admin rights needed.</p>
+            <div class="stack">
+              <a class="btn btn-red btn-block" href="#install">Install with one command</a>
+              <a class="btn btn-ghost btn-block" data-download="msi" href="https://github.com/Xrenes/dynamic-screenshot/releases/latest">Installer (.msi)</a>
+              <a class="btn btn-ghost btn-block" data-download="portable" href="https://github.com/Xrenes/dynamic-screenshot/releases/latest">Portable (.exe)</a>
+            </div>
+            <p class="fine">Microsoft Store listing: coming soon.</p>
+          </article>
+          <article class="platform soon">
+            <div class="platform-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.3.2 2.3-.5 3.6-.8 1.4-2.6 3.3-2.9 5.6-.2 1.2.4 1.8 1 2.3-.4.6-.9 1.6.2 2.2 1.2.6 2.5-.3 3.5-.3s1.7.8 2.3.8 1.3-.8 2.3-.8 2.3.9 3.5.3c1.1-.6.6-1.6.2-2.2.6-.5 1.2-1.1 1-2.3-.3-2.3-2.1-4.2-2.9-5.6-.7-1.3-.5-2.3-.5-3.6C15.6 3.9 14.2 2 12 2zm-1.6 4.1c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1z"/></svg>
+            </div>
+            <h3>Linux</h3>
+            <p class="status">Coming soon</p>
+            <p>The same tools for GNOME and KDE, on your Print Screen key.</p>
+            <div class="stack"><span class="btn btn-disabled btn-block" aria-disabled="true">Not available yet</span></div>
+          </article>
+          <article class="platform soon">
+            <div class="platform-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 3.3 8.6 5.7A8.3 8.3 0 0 0 3.8 12h16.4a8.3 8.3 0 0 0-4.8-6.3l1.4-2.4a.4.4 0 0 0-.7-.4l-1.4 2.5a8.6 8.6 0 0 0-5.4 0L7.9 2.9a.4.4 0 0 0-.7.4zM8.5 9a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm7 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zM3.8 13.2h16.4V19a2 2 0 0 1-2 2H5.8a2 2 0 0 1-2-2z"/></svg>
+            </div>
+            <h3>Android</h3>
+            <p class="status">Coming soon</p>
+            <p>Long screenshots of whole chats and pages, from one tap.</p>
+            <div class="stack"><span class="btn btn-disabled btn-block" aria-disabled="true">Not available yet</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Features ================= -->
+    <section class="section" id="features">
+      <div class="wrap">
+        <div class="head">
+          <h2>What QShot does</h2>
+          <p>Pick one to see it work. Every picture here is QShot on QRARG's own website.</p>
+        </div>
+        <div class="explorer" data-explorer>
+          <div class="explorer-list" role="tablist" aria-orientation="vertical" aria-label="Features">
+            <button class="feature" role="tab" id="ft-select" aria-controls="pv-select" aria-selected="true" data-feature="select">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-area"/></svg></span>
+              <strong>Select anything</strong>
+              <span class="f-more">Drag over an area, or click a window or panel and QShot outlines it for you. A magnifier helps you land on the exact pixel.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-scroll" aria-controls="pv-scroll" aria-selected="false" tabindex="-1" data-feature="scroll">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-autodown"/></svg></span>
+              <strong>Scrolling capture</strong>
+              <span class="f-more">Press <kbd>↓</kbd>, or <kbd>→</kbd> for wide pages. QShot scrolls the page under the area and stitches every part into one long screenshot.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-marks" aria-controls="pv-marks" aria-selected="false" tabindex="-1" data-feature="marks">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-markstamp"/></svg></span>
+              <strong>Start and stop marks</strong>
+              <span class="f-more">Place a Start and a Stop mark while scrolling to keep exactly the part between them. Up and down, or sideways.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-draw" aria-controls="pv-draw" aria-selected="false" tabindex="-1" data-feature="draw">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg></span>
+              <strong>Draw and mark up</strong>
+              <span class="f-more">Pen, marker, lines, arrows, shapes, text, numbered steps, stickers, blur and redact, right on the screen, before you save.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-color" aria-controls="pv-color" aria-selected="false" tabindex="-1" data-feature="color">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-color"/></svg></span>
+              <strong>Any color, any time</strong>
+              <span class="f-more">Pick a mark with Select and click a color to change it. The + at the end of the colors adds any shade, and keeps it.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-text" aria-controls="pv-text" aria-selected="false" tabindex="-1" data-feature="text">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-textgrab"/></svg></span>
+              <strong>Copy the text</strong>
+              <span class="f-more">Drag over the words in any screenshot and they're copied. Text recognition runs on your PC, so private documents stay private.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-save" aria-controls="pv-save" aria-selected="false" tabindex="-1" data-feature="save">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span>
+              <strong>PNG, JPG or PDF</strong>
+              <span class="f-more">Copy with one click, or save as an image, or as a PDF with text you can select, on one page or split into pages.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-displays" aria-controls="pv-displays" aria-selected="false" tabindex="-1" data-feature="displays">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-displays"/></svg></span>
+              <strong>Every display</strong>
+              <span class="f-more">Press a number to grab one display, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> for all of them in one picture.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-key" aria-controls="pv-key" aria-selected="false" tabindex="-1" data-feature="key">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg></span>
+              <strong>Your key, your way</strong>
+              <span class="f-more">PrtSc opens QShot as soon as it's installed. Prefer another key? Record any key or combination in Settings.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-private" aria-controls="pv-private" aria-selected="false" tabindex="-1" data-feature="private">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span>
+              <strong>Private by design</strong>
+              <span class="f-more">No account, no cloud, no tracking. Screenshots are saved where you choose and nowhere else.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-ready" aria-controls="pv-ready" aria-selected="false" tabindex="-1" data-feature="ready">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-ready"/></svg></span>
+              <strong>Always ready</strong>
+              <span class="f-more">Starts with Windows and waits by the clock. It updates itself after asking you, with a list of what's new.</span>
+              <span class="f-time"></span>
+            </button>
+            <button class="feature" role="tab" id="ft-share" aria-controls="pv-share" aria-selected="false" tabindex="-1" data-feature="share">
+              <span class="f-icon"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg></span>
+              <strong>Print and share</strong>
+              <span class="f-more">Send it straight to the printer, or share it: QShot copies the picture, so you only have to paste.</span>
+              <span class="f-time"></span>
+            </button>
+          </div>
+
+          <div class="explorer-stage">
+            <div class="stage-box">
+              <div class="pv pv-select on" id="pv-select" role="tabpanel" aria-labelledby="ft-select" data-full="assets/shots/qrarg-magnifier.webp">
+                <div class="pv-shot"><div class="frame">
+                  <img src="assets/shots/qrarg-page.webp" alt="" width="1906" height="982" loading="lazy">
+                  <div class="drag" aria-hidden="true"><svg class="cursor" viewBox="0 0 18 24"><path d="M1 1 L1 19 L5.6 14.6 L9 22.4 L12.2 21 L8.9 13.4 L15.4 13.4 Z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+                  <img class="after" src="assets/shots/qrarg-magnifier.webp" alt="QShot selecting the heading of QRARG's Projects page: the size, 1444 × 550, shows above the area and a magnifier at the corner being dragged." width="1906" height="982" loading="lazy">
+                </div></div>
+              </div>
+              <div class="pv pv-scroll" id="pv-scroll" role="tabpanel" aria-labelledby="ft-scroll" data-full="assets/shots/qrarg-long.webp">
+                <div class="window"><img src="assets/shots/qrarg-long.webp" alt="QRARG's whole Projects page passing under a QShot area during a scrolling capture." width="1650" height="4157" loading="lazy"></div>
+                <div class="hud" aria-hidden="true"><i></i><span>Start</span><span>Stop</span><span class="done">✓ Done</span><span>✕</span></div>
+                <div class="mini" aria-hidden="true"><b>LIVE PREVIEW</b><div><img src="assets/shots/qrarg-long.webp" alt="" loading="lazy"></div></div>
+              </div>
+              <div class="pv pv-marks" id="pv-marks" role="tabpanel" aria-labelledby="ft-marks" data-full="assets/shots/qrarg-long.webp">
+                <div class="column">
+                  <img src="assets/shots/qrarg-long.webp" alt="QRARG's long Projects page with a Start mark a third of the way down and a Stop mark below it." width="1650" height="4157" loading="lazy">
+                  <span class="cut top"></span><span class="cut bottom"></span>
+                  <span class="mark start"></span><span class="mark stop"></span>
+                </div>
+                <div class="tags">
+                  <span class="tag start"><svg class="ic" aria-hidden="true"><use href="#i-markstamp"/></svg>Start</span>
+                  <span class="tag stop"><svg class="ic" aria-hidden="true"><use href="#i-markstamp"/></svg>Stop</span>
+                  <div class="kept">
+                    <div class="kept-crop"><img src="assets/shots/qrarg-long.webp" alt="" loading="lazy"></div>
+                    <p>What's kept: the part between the marks.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="pv pv-draw" id="pv-draw" role="tabpanel" aria-labelledby="ft-draw" data-full="assets/shots/qrarg-drawn.webp">
+                <div class="pv-shot"><div class="frame">
+                  <img src="assets/shots/qrarg-selected.webp" alt="QRARG's Projects heading selected in QShot, with a red box round the numbers, an arrow and the label Our work, numbered steps and a yellow marker over the word Projects." width="1906" height="982" loading="lazy">
+                  <img class="marks" src="assets/shots/hero-marks.webp" alt="" loading="lazy">
+                </div></div>
+              </div>
+              <div class="pv pv-color" id="pv-color" role="tabpanel" aria-labelledby="ft-color" data-full="assets/shots/qrarg-colors.webp">
+                <div class="pv-shot"><div class="frame zoom-in" style="--focus: 37% 80%">
+                  <img src="assets/shots/qrarg-colors.webp" alt="The red box picked with Select, and QShot's colors open below the tool bar, with the color picker under the row of colors." width="1906" height="982" loading="lazy">
+                </div></div>
+              </div>
+              <div class="pv pv-text" id="pv-text" role="tabpanel" aria-labelledby="ft-text" data-full="assets/shots/qrarg-page.webp">
+                <div class="pv-shot"><div class="frame">
+                  <img src="assets/shots/qrarg-page.webp" alt="A box dragged over the description on QRARG's Projects page; its words are copied." width="1906" height="982" loading="lazy">
+                  <span class="grab" aria-hidden="true"></span>
+                  <div class="copied" aria-hidden="true">
+                    <b><svg class="ic"><use href="#i-check"/></svg>Text copied</b>
+                    <p>Discover our comprehensive portfolio of cutting-edge research initiatives, spanning multiple disciplines and pushing the boundaries of innovation.</p>
+                  </div>
+                </div></div>
+              </div>
+              <div class="pv pv-save" id="pv-save" role="tabpanel" aria-labelledby="ft-save" data-full="assets/shots/qrarg-save.webp">
+                <div class="pv-shot"><div class="frame zoom-in" style="--focus: 88% 58%">
+                  <img src="assets/shots/qrarg-save.webp" alt="QShot's Save options over the marked-up area: PNG, JPEG or PDF, a size from 100% to 25%, Save as and Quick save." width="1906" height="982" loading="lazy">
+                </div></div>
+              </div>
+              <div class="pv pv-displays" id="pv-displays" role="tabpanel" aria-labelledby="ft-displays">
+                <div>
+                  <div class="screens">
+                    <div class="screen one"><div class="glass"><img src="assets/shots/qrarg-page.webp" alt="" loading="lazy"></div><div class="foot"></div><div class="base"></div><span class="num"><kbd>1</kbd></span></div>
+                    <div class="screen two"><div class="glass"><img src="assets/shots/qrarg-long.webp" alt="" loading="lazy"></div><div class="foot"></div><div class="base"></div><span class="num"><kbd>2</kbd></span></div>
+                  </div>
+                  <p class="combo"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> takes both in one picture</p>
+                </div>
+              </div>
+              <div class="pv pv-key" id="pv-key" role="tabpanel" aria-labelledby="ft-key">
+                <div class="mini-screen"><img src="assets/shots/qrarg-page.webp" alt="" loading="lazy"></div>
+                <div class="keyrow" aria-hidden="true"><span class="key">F12</span><span class="key main">PrtSc</span><span class="key">ScrLk</span><span class="key">Pause</span></div>
+                <p>Or record your own key in Settings.</p>
+              </div>
+              <div class="pv pv-private" id="pv-private" role="tabpanel" aria-labelledby="ft-private">
+                <div class="vault">
+                  <div class="pc">
+                    <b><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Pictures › Screenshots</b>
+                    <div class="files">
+                      <img src="assets/shots/qrarg-drawn.webp" alt="" loading="lazy">
+                      <img src="assets/shots/qrarg-long.webp" alt="" loading="lazy">
+                      <img src="assets/shots/qrarg-colors.webp" alt="" loading="lazy">
+                    </div>
+                  </div>
+                  <ul>
+                    <li><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Saved on your PC</li>
+                    <li><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Text read on your PC</li>
+                    <li class="no"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>No account, no cloud</li>
+                    <li class="no"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>No tracking</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="pv pv-ready" id="pv-ready" role="tabpanel" aria-labelledby="ft-ready">
+                <div class="taskbar dark">
+                  <span class="apps" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="tray"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg><span class="mine"><img src="assets/brand/tray-white.png" alt="QShot's white icon" width="22" height="22"></span><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg><time>9:41<br>28/12/2026</time></span>
+                </div>
+                <div class="taskbar light">
+                  <span class="apps" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="tray"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg><span class="mine"><img src="assets/brand/tray-red.png" alt="QShot's red icon" width="22" height="22"></span><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg><time>9:41<br>28/12/2026</time></span>
+                </div>
+                <p>The icon follows your taskbar: white on a dark one, red on a light one.</p>
+              </div>
+              <div class="pv pv-share" id="pv-share" role="tabpanel" aria-labelledby="ft-share">
+                <div class="big-bar" aria-hidden="true">
+                  <span><svg class="ic"><use href="#i-textgrab"/></svg></span><span><svg class="ic"><use href="#i-textscan"/></svg></span><i></i>
+                  <span class="print"><svg class="ic"><use href="#i-print"/></svg></span><span><svg class="ic"><use href="#i-copy"/></svg></span><span><svg class="ic"><use href="#i-save"/></svg></span><span class="share"><svg class="ic"><use href="#i-share"/></svg></span><i></i>
+                  <span><svg class="ic"><use href="#i-close"/></svg></span>
+                </div>
+                <p class="toast"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Copied. Paste it into WhatsApp, Messenger or any website.</p>
+              </div>
+              <button class="pv-open" type="button" data-pv-open><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg>Open the picture</button>
+            </div>
+            <p class="pv-caption" data-pv-caption aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= How it works ================= -->
+    <section class="section alt" id="how">
+      <div class="wrap">
+        <div class="head solo">
+          <h2>From key press to picture in five steps</h2>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="step-text">
+              <span class="step-no">1</span>
+              <h3>Press PrtSc</h3>
+              <p>The screen freezes under a light dim. As the mouse moves, QShot outlines windows and panels, so one click can pick a whole one.</p>
+              <p class="tip">Tip: press <kbd>Enter</kbd> right away to keep the whole screen.</p>
+            </div>
+            <figure class="step-shot frozen">
+              <img class="zoomable" src="assets/shots/qrarg-page.webp" width="1906" height="982" loading="lazy" alt="QRARG's Projects page frozen under QShot's light dim, with the filters panel outlined under the mouse." data-caption="Press PrtSc: the screen freezes under a light dim and QShot outlines the panel under the mouse.">
+              <span class="hover-label" aria-hidden="true">Filters<span>1601 × 160</span></span>
+              <span class="hover-frame" aria-hidden="true"></span>
+            </figure>
+          </li>
+          <li class="step">
+            <div class="step-text">
+              <span class="step-no">2</span>
+              <h3>Drag over what you need</h3>
+              <p>A white frame with red handles shows the area, and its size shows above it. Drag a handle to adjust it; the magnifier appears while you do.</p>
+            </div>
+            <figure class="step-shot"><img class="zoomable" src="assets/shots/qrarg-magnifier.webp" width="1906" height="982" loading="lazy" alt="Selecting the top of QRARG's Projects page: the size above the area and a magnifier at the corner." data-caption="Drag over what you need: the size shows above the area, the magnifier at the corner."></figure>
+          </li>
+          <li class="step">
+            <div class="step-text">
+              <span class="step-no">3</span>
+              <h3>Draw on it</h3>
+              <p>Pick a tool from the bar beside the area. The color button holds the colors; the + at the end adds any shade. Scroll the mouse wheel over the area to change the size.</p>
+            </div>
+            <figure class="step-shot"><img class="zoomable" src="assets/shots/qrarg-colors.webp" width="1906" height="982" loading="lazy" alt="Marks drawn on QRARG's page, with the color panel and its picker open." data-caption="Draw on it: a box, an arrow, steps, a label and a marker, with the colors open."></figure>
+          </li>
+          <li class="step">
+            <div class="step-text">
+              <span class="step-no">4</span>
+              <h3>Longer than the screen? Press ↓</h3>
+              <p>QShot scrolls the page under the area and keeps adding to the picture, with a live preview beside it. Press <kbd>Enter</kbd> or Done when you have it all.</p>
+            </div>
+            <figure class="step-shot"><img class="zoomable" src="assets/shots/qrarg-scrolling.webp" width="1906" height="982" loading="lazy" alt="A scrolling capture of QRARG's Projects page: Start, Stop and Done above the area, the live preview at its side." data-caption="A scrolling capture under way: the live preview fills in at the side." data-then="assets/shots/qrarg-long.webp"></figure>
+          </li>
+          <li class="step">
+            <div class="step-text">
+              <span class="step-no">5</span>
+              <h3>Copy, save or share</h3>
+              <p>The bar under the area copies with one click, saves as PNG, JPG or PDF, prints, copies the text, or shares. <kbd>Ctrl</kbd> + <kbd>C</kbd> and <kbd>Ctrl</kbd> + <kbd>S</kbd> work too.</p>
+            </div>
+            <figure class="step-shot"><img class="zoomable" src="assets/shots/qrarg-save.webp" width="1906" height="982" loading="lazy" alt="QShot's Save options: PNG, JPEG or PDF, a size, Save as and Quick save." data-caption="Copy, save or share: the Save options."></figure>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ================= Install & uninstall ================= -->
+    <section class="section" id="install">
+      <div class="wrap">
+        <div class="head">
+          <h2>Set up in under a minute. Remove it just as fast.</h2>
+          <p>One command to install it, one to remove it, step for step.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Ways to install">
+          <button class="tab active" role="tab" aria-selected="true" data-tab="cmd">One command <span class="pill">Recommended</span></button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="msi">Installer file</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="store">Microsoft Store</button>
+        </div>
+
+        <!-- One command -->
+        <div class="tab-panel active" data-panel="cmd">
+          <div class="side-by-side">
+            <div class="column">
+              <h3 class="col-title"><span class="dot ok"></span>Install</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Copy the command</h4>
+                  <div class="cmd">
+                    <code data-command="install-run">powershell -c "irm https://YOUR-SITE/install.ps1|iex"</code>
+                    <button class="copy" type="button" data-copy="install-run">Copy</button>
+                  </div>
+                </li>
+                <li>
+                  <h4>Press <kbd>⊞ Win</kbd> + <kbd>R</kbd> and paste it</h4>
+                  <p>The Run box opens. Paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
+                  <div class="mock run-box" aria-hidden="true">
+                    <div class="run-title"><span class="run-icon"></span>Run<span class="run-x">✕</span></div>
+                    <div class="run-body">
+                      <div class="run-row"><span class="run-icon"></span><p>Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.</p></div>
+                      <div class="run-open">Open: <span class="run-field" data-command="install-run">powershell -c "irm https://YOUR-SITE/install.ps1|iex"</span></div>
+                      <div class="run-buttons"><span class="primary hl-box">OK</span><span>Cancel</span><span>Browse...</span></div>
+                    </div>
+                  </div>
+                </li>
+                <li>
+                  <h4>Press <kbd>Enter</kbd></h4>
+                  <p>A window shows each step while QShot downloads, checks and installs itself. No admin rights needed.</p>
+                  <div class="mock terminal" data-terminal="install">
+                    <div class="term-bar"><span></span><span></span><span></span><em>Windows PowerShell</em><button class="term-replay" type="button">Play again</button></div>
+                    <pre aria-label="What the window shows"><span class="t-dim">Finding the latest QShot...          </span><span class="t-ok">1.1.0</span>
+<span class="t-dim">Downloading...                       </span><span class="t-red">██████████████████████████████</span><span class="t-ok"> 100%  66.0 MB in 6 s (11.0 MB/s)</span>
+<span class="t-dim">Checking the file is genuine...      </span><span class="t-ok">ok, it matches GitHub</span>
+<span class="t-dim">Installing for you (no admin)...     </span><span class="t-ok">done</span>
+
+<span class="t-ok">✓ QShot is installed and running.</span>
+<span class="t-white">  Press PrtSc to take a screenshot.</span>
+<span class="t-dim">  QShot waits by the clock (under ^) and starts with Windows.</span>
+
+<span class="t-dim">Press any key to close this window.</span></pre>
+                  </div>
+                </li>
+                <li>
+                  <h4>Press PrtSc</h4>
+                  <p>That's it. QShot waits by the clock (under <strong>^</strong>) and starts with Windows from now on.</p>
+                </li>
+              </ol>
+              <p class="fine" style="margin-top:22px">Already in PowerShell? Paste this instead:</p>
+              <div class="cmd quiet" style="margin-top:8px">
+                <code data-command="install">irm https://YOUR-SITE/install.ps1 | iex</code>
+                <button class="copy" type="button" data-copy="install">Copy</button>
+              </div>
+            </div>
+
+            <div class="column">
+              <h3 class="col-title"><span class="dot bad"></span>Uninstall</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Copy the command</h4>
+                  <div class="cmd">
+                    <code data-command="uninstall-run">powershell -c "irm https://YOUR-SITE/uninstall.ps1|iex"</code>
+                    <button class="copy" type="button" data-copy="uninstall-run">Copy</button>
+                  </div>
+                </li>
+                <li>
+                  <h4>Press <kbd>⊞ Win</kbd> + <kbd>R</kbd> and paste it</h4>
+                  <p>Same as before.</p>
+                </li>
+                <li>
+                  <h4>Press <kbd>Enter</kbd></h4>
+                  <div class="mock terminal" data-terminal="uninstall">
+                    <div class="term-bar"><span></span><span></span><span></span><em>Windows PowerShell</em><button class="term-replay" type="button">Play again</button></div>
+                    <pre aria-label="What the window shows"><span class="t-dim">Closing QShot...                     </span><span class="t-ok">done</span>
+<span class="t-dim">Removing it...                       </span><span class="t-ok">done</span>
+
+<span class="t-ok">✓ QShot is removed.</span>
+<span class="t-white">  PrtSc opens the Windows Snipping Tool again.</span>
+
+<span class="t-dim">Press any key to close this window.</span></pre>
+                  </div>
+                </li>
+                <li>
+                  <h4>Done</h4>
+                  <p>PrtSc goes back to Windows, QShot no longer starts with Windows, and its shortcut is gone. Your screenshots stay where they are.</p>
+                </li>
+              </ol>
+              <p class="fine" style="margin-top:22px">Already in PowerShell? Paste this instead:</p>
+              <div class="cmd quiet" style="margin-top:8px">
+                <code data-command="uninstall">irm https://YOUR-SITE/uninstall.ps1 | iex</code>
+                <button class="copy" type="button" data-copy="uninstall">Copy</button>
+              </div>
+            </div>
+          </div>
+          <details class="note">
+            <summary>Why a command, and is it safe?</summary>
+            <p>Files downloaded with a browser are marked as coming from the internet, and Windows warns about every app that isn't signed with a paid certificate. The command downloads the same installer without that mark. It only does what you can read: it gets the newest release from <a href="https://github.com/Xrenes/dynamic-screenshot/releases">our GitHub page</a>, checks its SHA-256 fingerprint against the one GitHub publishes, and installs it for your user only. Read <a href="install.ps1">the install script</a> or <a href="uninstall.ps1">the uninstall script</a>.</p>
+            <p>Some work and school PCs block PowerShell, and PCs with Windows <em>Smart App Control</em> switched on may block apps without a paid signature. On those, use the Microsoft Store once it's listed.</p>
+          </details>
+        </div>
+
+        <!-- Installer file -->
+        <div class="tab-panel" data-panel="msi" hidden>
+          <div class="side-by-side">
+            <div class="column">
+              <h3 class="col-title"><span class="dot ok"></span>Install</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Download the installer</h4>
+                  <p><a class="btn btn-red btn-sm" data-download="msi" href="https://github.com/Xrenes/dynamic-screenshot/releases/latest">Download QShot (.msi)</a></p>
+                  <p class="fine">Or the portable .exe, which runs without installing: <a data-download="portable" href="https://github.com/Xrenes/dynamic-screenshot/releases/latest">download</a>.</p>
+                </li>
+                <li>
+                  <h4>Open it. Windows may warn you</h4>
+                  <p>Because QShot is new and not yet signed with a paid certificate, Windows shows a blue box. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+                  <div class="mock smartscreen">
+                    <div class="ss-title">Windows protected your PC</div>
+                    <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your PC at risk.</p>
+                    <p class="ss-link"><span class="hl">More info</span> <span class="arrow">← 1</span></p>
+                    <div class="ss-buttons"><span class="ss-btn hl-box">Run anyway <span class="arrow">← 2</span></span><span class="ss-btn">Don't run</span></div>
+                  </div>
+                </li>
+                <li>
+                  <h4>That's all</h4>
+                  <p>It installs in seconds without questions, opens by the clock, takes over PrtSc and starts with Windows.</p>
+                </li>
+              </ol>
+            </div>
+            <div class="column">
+              <h3 class="col-title"><span class="dot bad"></span>Uninstall</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Open Installed apps</h4>
+                  <p>Right-click the <kbd>⊞ Start</kbd> button and choose <strong>Installed apps</strong> (Windows 10: <strong>Apps and Features</strong>).</p>
+                </li>
+                <li>
+                  <h4>Find it and click ⋯ › Uninstall</h4>
+                  <p>Search for <strong>QShot</strong> (called <strong>Dynamic Screenshot</strong> before version 1.2.0).</p>
+                  <div class="mock settings">
+                    <div class="set-head">Settings › Apps › Installed apps</div>
+                    <div class="set-search">QShot</div>
+                    <div class="set-row">
+                      <img src="assets/brand/qshot-44.png" alt="" width="28" height="28">
+                      <div><strong>QShot</strong><small>QRARG, for this user</small></div>
+                      <span class="set-more hl-box">⋯</span>
+                      <div class="set-menu"><span>Modify</span><span class="hl">Uninstall</span></div>
+                    </div>
+                  </div>
+                </li>
+                <li>
+                  <h4>Confirm</h4>
+                  <p>Click <strong>Uninstall</strong> again. PrtSc goes back to the Windows Snipping Tool.</p>
+                </li>
+              </ol>
+            </div>
+          </div>
+        </div>
+
+        <!-- Store -->
+        <div class="tab-panel" data-panel="store" hidden>
+          <div class="store-soon">
+            <img src="assets/brand/qshot-white.png" alt="" width="72" height="72">
+            <h3>Coming to the Microsoft Store</h3>
+            <p>One click to install, no warnings, updates handled by Windows. Until then, the one-command install gives you the same app with no warnings on most PCs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Tested ================= -->
+    <section class="section alt" id="tested">
+      <div class="wrap">
+        <div class="head">
+          <h2>Checked by a robot with a real mouse</h2>
+          <p>Before each release, QShot tests itself: it opens its own capture screen, moves the real mouse, presses real keys and checks the result. These pictures come straight from those runs.</p>
+        </div>
+        <div class="stats">
+          <div><strong>316</strong><span>automatic checks of the engine: stitching, saving, PDF, text, settings</span></div>
+          <div><strong>200+</strong><span>checks driven by real mouse and keyboard input</span></div>
+          <div><strong>4</strong><span>directions of scrolling capture, tested on our own pages and in Edge</span></div>
+        </div>
+        <div class="gallery">
+          <figure><img class="zoomable" src="assets/shots/test-stitch.png" alt="A long test page captured by scrolling, checked row by row." loading="lazy" data-caption="Stitching: every numbered row must appear exactly once, in order."><figcaption><strong>Stitching.</strong> A test page is scrolled and captured; every numbered row must appear exactly once, in order.</figcaption></figure>
+          <figure><img class="zoomable" src="assets/shots/test-marks.png" alt="The preview with Start and Stop marks placed." loading="lazy" data-caption="Start and stop marks: only the part between them may be kept."><figcaption><strong>Start and stop marks.</strong> Only the part between the marks may be kept, nothing above or below.</figcaption></figure>
+          <figure><img class="zoomable" src="assets/shots/test-tools.png" alt="Pen strokes and a sticker drawn during a test." loading="lazy" data-caption="Drawing tools: each one is drawn with, resized with the wheel, undone and checked."><figcaption><strong>Drawing tools.</strong> Each tool is drawn with, resized with the wheel, undone and checked.</figcaption></figure>
+          <figure><img class="zoomable" src="assets/shots/settings.png" alt="The QShot Settings window, dark with red accents." loading="lazy" data-caption="Settings: every switch, the shortcut recorder and Restore defaults are clicked through."><figcaption><strong>Settings.</strong> Every switch, the shortcut recorder and "Restore defaults" are clicked through.</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= QRARG ================= -->
+    <section class="section" id="qrarg">
+      <div class="wrap qrarg">
+        <div class="qrarg-copy">
+          <div class="who">
+            <img src="assets/brand/qrarg-logo.jpg" alt="QRARG logo" width="64" height="64">
+            <h2>Made by QRARG</h2>
+          </div>
+          <p class="lead">The Quantum Robotics &amp; Automation Research Group advances quantum robotics, artificial intelligence and automation through research and collaboration.</p>
+          <div class="mv">
+            <div><h3>Our mission</h3><p>To bridge the gap between theoretical research and practical applications in robotics and AI, fostering innovation that transforms industries and improves human life through cutting-edge technology.</p></div>
+            <div><h3>Our vision</h3><p>To become the premier destination for robotics and AI research, where brilliant minds collaborate to solve humanity's greatest challenges through intelligent automation and quantum technologies.</p></div>
+          </div>
+          <ul class="areas">
+            <li>Robotics</li><li>Automation</li><li>Artificial Intelligence</li><li>Quantum Computing</li>
+          </ul>
+          <p>QShot is one of the products leaving our labs: research tools made ready for everyone to use.</p>
+          <div class="cta-row">
+            <a class="btn btn-red" href="https://xrenes.github.io/qrarg/">Visit QRARG</a>
+            <a class="btn btn-ghost" href="https://xrenes.github.io/qrarg/products">More QRARG products</a>
+          </div>
+        </div>
+        <figure class="longshot">
+          <button class="longshot-frame" type="button" data-open="assets/shots/qrarg-long.webp" data-caption="QRARG's whole Projects page, captured in one go by QShot's scrolling capture (1650 × 4157 pixels).">
+            <img src="assets/shots/qrarg-long.webp" alt="QRARG's whole Projects page in one long screenshot: eight projects, from Search Algorithm Visualization to KneeRehab, and the footer." width="1650" height="4157" loading="lazy">
+          </button>
+          <figcaption>Our whole Projects page, in one scrolling capture. Point at it to scroll, click to open it.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section alt" id="faq">
+      <div class="wrap narrow">
+        <div class="head solo"><h2>Good to know</h2></div>
+        <details class="faq"><summary>Is QShot free?</summary><p>Yes. No account, no trial, no ads.</p></details>
+        <details class="faq"><summary>Does it upload my screenshots anywhere?</summary><p>No. Screenshots are saved on your PC, in the folder you choose. Text recognition runs on your PC too. The only thing QShot asks the internet is whether a newer version exists.</p></details>
+        <details class="faq"><summary>What happens to the Windows Snipping Tool?</summary><p>It stays installed. QShot only takes over the PrtSc key; <kbd>⊞</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> still opens the Snipping Tool. Uninstalling QShot gives PrtSc back.</p></details>
+        <details class="faq"><summary>Can I use another key?</summary><p>Yes. Open Settings from the QShot icon by the clock, click the capture shortcut and press any key or combination. You can also turn off "default screenshot app" there.</p></details>
+        <details class="faq"><summary>Why does the command start with powershell?</summary><p>The Run box starts programs. <code>powershell -c</code> runs the one line after it: <code>irm</code> downloads our install script and <code>iex</code> runs it. If PowerShell is already open, paste only the part in quotes.</p></details>
+        <details class="faq"><summary>Why does Windows show a warning for the installer file?</summary><p>Windows warns about apps that aren't signed with a paid certificate, however safe they are. The one-command install avoids that warning, and the Microsoft Store version will too.</p></details>
+        <details class="faq"><summary>How do updates work?</summary><p>QShot checks about once a day. When there's a new version it tells you what's new and asks before updating. It checks every download before installing it.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="brand">
+        <img src="assets/brand/qshot-white.png" alt="" width="32" height="32"><span>QShot</span>
+      </div>
+      <nav aria-label="Footer">
+        <a href="#download">Download</a>
+        <a href="#install">Install and uninstall</a>
+        <a href="https://github.com/Xrenes/dynamic-screenshot/releases">Release notes</a>
+        <a href="https://xrenes.github.io/qrarg/">QRARG</a>
+      </nav>
+      <p class="fine">© 2026 QRARG, Quantum Robotics &amp; Automation Research Group. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" data-lightbox aria-label="Picture">
+    <div class="lb-bar">
+      <p data-lb-caption></p>
+      <a data-lb-download download hidden><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>Save</a>
+      <button type="button" data-lb-copy hidden><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+      <button type="button" data-lb-close><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>Close</button>
+    </div>
+    <div class="lb-body" data-lb-body><img data-lb-img alt=""></div>
+  </dialog>
+</body>
+</html>

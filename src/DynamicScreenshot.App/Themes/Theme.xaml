@@ -1,6 +1,6 @@
 <!--
-    Dynamic Screenshot dark theme: palette, brushes and every control style used by the app.
-    One accent color (blue), neutral dark surfaces so screenshots stay the focus.
+    QShot dark theme: palette, brushes and every control style used by the app.
+    One accent color (the QShot logo red, #B3242B), neutral dark surfaces so screenshots stay the focus.
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -21,12 +21,12 @@
     <Color x:Key="Color.Text">#FFECEEF3</Color>
     <Color x:Key="Color.TextSecondary">#FFA3A9B7</Color>
     <Color x:Key="Color.TextMuted">#FF6F7583</Color>
-    <Color x:Key="Color.Accent">#FF5B8CFF</Color>
-    <Color x:Key="Color.AccentHover">#FF7AA2FF</Color>
-    <Color x:Key="Color.AccentPressed">#FF4A78E6</Color>
-    <Color x:Key="Color.AccentText">#FF94B3FF</Color>
-    <Color x:Key="Color.AccentSubtle">#2E5B8CFF</Color>
-    <Color x:Key="Color.AccentBorder">#995B8CFF</Color>
+    <Color x:Key="Color.Accent">#FFB3242B</Color>
+    <Color x:Key="Color.AccentHover">#FFC9343B</Color>
+    <Color x:Key="Color.AccentPressed">#FF951C22</Color>
+    <Color x:Key="Color.AccentText">#FFF2737A</Color>
+    <Color x:Key="Color.AccentSubtle">#38B3242B</Color>
+    <Color x:Key="Color.AccentBorder">#B3D0434A</Color>
     <Color x:Key="Color.Danger">#FFFF5A64</Color>
     <Color x:Key="Color.Warning">#FFFFB547</Color>
     <Color x:Key="Color.Success">#FF3DD68C</Color>
@@ -545,6 +545,32 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Ring" Property="Stroke" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The color picker's button, last in a row of swatches: a dashed ring with a plus. -->
+    <Style x:Key="SwatchAdd" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Width" Value="26"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="Margin" Value="1"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <Ellipse x:Name="Ring" Margin="4" Stroke="#99FFFFFF" StrokeThickness="1.5" StrokeDashArray="2 1.5"/>
+                        <Path x:Name="Plus" Data="M13,8.5 V17.5 M8.5,13 H17.5" Stroke="#DDFFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Ring" Property="Stroke" Value="White"/>
+                            <Setter TargetName="Plus" Property="Stroke" Value="White"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

@@ -13,9 +13,6 @@ namespace DynamicScreenshot.App.Capture;
 /// <summary>What the user asked for when the capture ended (the overlay's action bar and shortcuts).</summary>
 internal enum CaptureAction
 {
-    /// <summary>Open the screenshot, with what was drawn on it, in the editor (Enter).</summary>
-    Edit,
-
     /// <summary>Copy to the clipboard (Ctrl + C).</summary>
     Copy,
 
@@ -39,7 +36,7 @@ internal sealed record CaptureExport(ExportFormat Format, int JpegQuality, PdfEx
 /// <param name="Start">How the editor carries on: the tool options and the tool that was in use on the overlay.</param>
 /// <param name="SavePath">For <see cref="CaptureAction.Save"/>: the file the user chose.</param>
 /// <param name="Export">The options picked in the save or copy panel (null: the saved defaults).</param>
-internal sealed record CaptureResult(EditorDocument Document, CaptureAction Action, PixelRect ScreenArea, EditorStart? Start = null, string? SavePath = null, CaptureExport? Export = null)
+internal sealed record CaptureResult(EditorDocument Document, CaptureAction Action, PixelRect ScreenArea, string? SavePath = null, CaptureExport? Export = null)
 {
     /// <summary>The captured pixels, without the drawings.</summary>
     public PixelBuffer Image => Document.Image;
@@ -55,6 +52,10 @@ internal sealed class CaptureCoordinator
     /// <summary>This app's own windows hidden for the capture (see <see cref="IStepsAsideDuringCapture"/>).</summary>
     private readonly List<Window> _steppedAside = [];
 
+    /// <summary>The overlay whose area other displays show their part of (an area may span displays).</summary>
+    private CaptureOverlayWindow? _sharedBy;
+    private PixelRect? _shared;
+
     public event EventHandler<CaptureResult>? Completed;
 
     /// <summary>A capture ended without the picture the user asked for; the message says why, in plain words.</summary>
@@ -63,13 +64,86 @@ internal sealed class CaptureCoordinator
     /// <summary>The Settings button on the overlay's tool bar: the capture closes and Settings opens.</summary>
     public event EventHandler? SettingsRequested;
 
+    /// <summary>A color was added with the color picker; the new list ("#1E90FF,…") should be saved.</summary>
+    public event EventHandler<string>? CustomColorsChanged;
+
+    /// <summary>A capture opened or closed (see <see cref="IsActive"/>).</summary>
+    public event EventHandler? ActiveChanged;
+
     public bool IsActive => _overlays.Count > 0;
+
+    /// <summary>All displays together, in screen pixels, as frozen when the capture started.</summary>
+    internal PixelRect Desktop { get; private set; }
+
+    /// <summary>The picture of <see cref="Desktop"/> (gaps between displays are black).</summary>
+    internal PixelBuffer? DesktopImage { get; private set; }
+
+    /// <summary>The overlays, numbered as the displays are arranged: left to right, then top to bottom.</summary>
+    internal IReadOnlyList<CaptureOverlayWindow> Displays =>
+        _overlays.OrderBy(o => o.Monitor.Bounds.X).ThenBy(o => o.Monitor.Bounds.Y).ToList();
+
+    /// <summary>A part of the frozen desktop, in screen pixels (for an area that spans displays).</summary>
+    internal PixelBuffer CropDesktop(PixelRect screen) =>
+        DesktopImage!.Crop(screen.Offset(-Desktop.X, -Desktop.Y).Intersect(DesktopImage.Bounds));
+
+    /// <summary>Number keys: the keyboard moves to that display (1 = the leftmost).</summary>
+    internal bool FocusDisplay(int number)
+    {
+        var displays = Displays;
+        if (number < 1 || number > displays.Count)
+        {
+            return false;
+        }
+
+        displays[number - 1].FocusOverlay();
+        return true;
+    }
+
+    /// <summary>The area <paramref name="source"/> is selecting (null: none): the other displays show their part of it.</summary>
+    internal void ShareSelection(CaptureOverlayWindow source, PixelRect? screen)
+    {
+        if (screen is null && !ReferenceEquals(source, _sharedBy))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(source, _sharedBy) && screen == _shared)
+        {
+            return;
+        }
+
+        _sharedBy = screen is null ? null : source;
+        _shared = screen;
+        foreach (var overlay in _overlays)
+        {
+            if (!ReferenceEquals(overlay, source))
+            {
+                overlay.ShowShared(screen);
+            }
+        }
+    }
 
     /// <summary>Closes the capture (it would cover Settings) and asks the app to open Settings.</summary>
     internal void RequestSettings()
     {
         Cancel();
         SettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The colors picked with the color picker, shared by the overlays on every display.</summary>
+    internal IReadOnlyList<ArgbColor> CustomColorList => Core.Editing.CustomColors.Parse(_customColors);
+
+    private string _customColors = string.Empty;
+
+    /// <summary>Keeps a color picked with the color picker (it goes to the end of the row) and asks the app to save it.</summary>
+    internal void AddCustomColor(ArgbColor color)
+    {
+        string updated = Core.Editing.CustomColors.Add(_customColors, color);
+        if (updated != _customColors)
+        {
+            _customColors = updated;
+            CustomColorsChanged?.Invoke(this, updated);
+        }
     }
 
     public void Start(AppSettings settings)
@@ -87,11 +161,14 @@ internal sealed class CaptureCoordinator
             throw new InvalidOperationException("No display was found.");
         }
 
+        _customColors = settings.CustomColors;
         var desktop = Monitors.VirtualBounds(monitors);
         try
         {
             StepAside();
             var snapshot = ScreenCapture.Capture(desktop);
+            Desktop = desktop;
+            DesktopImage = snapshot;
             var locator = WindowLocator.Snapshot();
             foreach (var monitor in monitors)
             {
@@ -113,6 +190,7 @@ internal sealed class CaptureCoordinator
             throw;
         }
 
+        ActiveChanged?.Invoke(this, EventArgs.Empty);
         FocusOverlayUnderCursor();
         Log.Info($"Capture overlay opened on {_overlays.Count} display(s), desktop {desktop}.");
     }
@@ -123,7 +201,19 @@ internal sealed class CaptureCoordinator
         {
             if (!ReferenceEquals(overlay, source))
             {
-                overlay.ResetToHover();
+                overlay.ResetToHover(selectedElsewhere: true);
+            }
+        }
+    }
+
+    /// <summary>Nothing is selected any more: the other displays are clear again too.</summary>
+    internal void OnSelectionCleared(CaptureOverlayWindow source)
+    {
+        foreach (var overlay in _overlays)
+        {
+            if (!ReferenceEquals(overlay, source))
+            {
+                overlay.ShowClear();
             }
         }
     }
@@ -152,6 +242,9 @@ internal sealed class CaptureCoordinator
     {
         var overlays = _overlays.ToList();
         _overlays.Clear();
+        _sharedBy = null;
+        _shared = null;
+        DesktopImage = null;
         try
         {
             foreach (var overlay in overlays)
@@ -169,6 +262,7 @@ internal sealed class CaptureCoordinator
         finally
         {
             ComeBack(); // the app's own windows always come back, whatever happened above
+            ActiveChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

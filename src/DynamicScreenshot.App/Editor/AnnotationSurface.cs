@@ -12,7 +12,7 @@ namespace DynamicScreenshot.App.Editor;
 internal sealed class AnnotationSurface : FrameworkElement
 {
     private static readonly IReadOnlySet<Guid> NoIds = new HashSet<Guid>();
-    private static readonly Brush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x5B, 0x8C, 0xFF)));
+    private static readonly Brush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xB3, 0x24, 0x2B)));
     private static readonly Brush CropShade = Freeze(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)));
 
     private EditorDocument? _document;

@@ -12,7 +12,8 @@ using static DynamicScreenshot.App.Interop.NativeMethods;
 namespace DynamicScreenshot.App.Capture;
 
 /// <summary>
-/// The capture surface for one monitor, working like Lightshot: a frozen snapshot, softly blurred and dimmed, where the
+/// The capture surface for one monitor, working like Lightshot: a frozen snapshot, shown whole and clear at first and
+/// lightly dimmed around the area once there is one, where the
 /// user drags out an area, resizes it on the spot, draws on it with the tool bar beside it and finishes from the
 /// action bar under it, or presses Esc to make it all disappear. The mouse wheel or an arrow key turns the area into a
 /// dynamic scrolling capture; the tools pause meanwhile and come back afterwards, and the live preview shows only then.
@@ -60,13 +61,29 @@ internal partial class CaptureOverlayWindow : Window
             LayoutChrome();
         };
         PreviewKeyDown += OnPreviewKeyDown;
-        Deactivated += (_, _) => CancelPointerGesture(); // a press whose release will never arrive here
+        // A panel that grows once its new content is drawn (PDF adds a row) is placed again, so it never covers its bar.
+        OutputCard.SizeChanged += (_, _) => RelayoutCard(OutputCard);
+        OptionsCard.SizeChanged += (_, _) => RelayoutCard(OptionsCard);
+        Activated += (_, _) => RefreshFullScreenFrame();
+        Deactivated += (_, _) =>
+        {
+            CancelPointerGesture(); // a press whose release will never arrive here
+            RefreshFullScreenFrame();
+        };
         Closed += (_, _) =>
         {
             _closed = true;
             CloseLiveMarks();
             DisposeEngine();
         };
+    }
+
+    private void RelayoutCard(FrameworkElement card)
+    {
+        if (card.IsVisible)
+        {
+            LayoutChrome();
+        }
     }
 
     private enum OverlayMode
@@ -100,6 +117,15 @@ internal partial class CaptureOverlayWindow : Window
         IsTyping: _textEditor is not null,
         HasCaptured: _engine?.HasScrolled == true,
         EscapeArmed: DateTime.UtcNow < _escapeArmedUntil);
+
+    /// <summary>The full-screen frame shows on the display that has the keyboard: the one Enter saves.</summary>
+    private void RefreshFullScreenFrame()
+    {
+        if (!_closed && _mode is OverlayMode.Hover or OverlayMode.PendingClick)
+        {
+            LayoutChrome();
+        }
+    }
 
     internal void FocusOverlay()
     {
@@ -162,9 +188,8 @@ internal partial class CaptureOverlayWindow : Window
 
         // The blur is sized to the screen, not to pixels: the same setting softens the background by the same share of
         // the screen on a 1366x768 laptop as on a 4K one. On small, low-density screens it never drops below the base
-        // radius, so the area still stands out clearly.
-        // Blur and dim: chosen for this monitor's resolution and scale, unless the user set them in Settings.
-        var look = _settings.LookFor(_snapshot.Height, _scale);
+        // radius.
+        var look = _settings.Look;
         DimRect.Opacity = look.DimOpacity;
         if (look.BlurStrength <= 0.1)
         {
@@ -201,6 +226,22 @@ internal partial class CaptureOverlayWindow : Window
             }
 
             e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox field && OptionsHost.IsAncestorOf(field))
+        {
+            // Typing a hex code in the color picker: the keys are for the box (Enter adds the color), not shortcuts.
+            // Esc closes the panel at once, as in a menu. Focusing the window alone isn't enough: WPF gives the focus
+            // straight back to the box, so every later Esc would land here again and the panel could never close.
+            if (key == Key.Escape)
+            {
+                HandleEscape();
+                FocusManager.SetFocusedElement(this, null);
+                Keyboard.Focus(this);
+                e.Handled = true;
+            }
+
             return;
         }
 
@@ -271,7 +312,19 @@ internal partial class CaptureOverlayWindow : Window
 
     private bool HandleSelectionKey(KeyEventArgs e, Key key)
     {
-        if (key == Key.Enter && _mode is OverlayMode.Hover or OverlayMode.PendingClick && Keyboard.Modifiers == ModifierKeys.None)
+        bool choosing = _mode is OverlayMode.Hover or OverlayMode.PendingClick;
+        if (choosing && key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SaveAllDisplays(); // nothing selected: every display in one picture
+            return true;
+        }
+
+        if (choosing && Keyboard.Modifiers == ModifierKeys.None && DisplayNumber(key) is { } number)
+        {
+            return _coordinator.FocusDisplay(number); // the keyboard moves to that display; Enter then saves it
+        }
+
+        if (key == Key.Enter && choosing && Keyboard.Modifiers == ModifierKeys.None)
         {
             // Nothing selected yet: Enter saves the full screen (this display) straight away.
             _selection = MonitorArea;
@@ -316,6 +369,13 @@ internal partial class CaptureOverlayWindow : Window
 
         return false;
     }
+
+    private static int? DisplayNumber(Key key) => key switch
+    {
+        >= Key.D1 and <= Key.D9 => key - Key.D0,
+        >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad0,
+        _ => null,
+    };
 
     private bool HandleControlKey(Key key, bool shift)
     {
@@ -365,9 +425,13 @@ internal partial class CaptureOverlayWindow : Window
 
     private PixelRect ToLocal(PixelRect screen) => screen.Offset(-Monitor.Bounds.X, -Monitor.Bounds.Y);
 
-    /// <summary>Shows the given area sharp and undimmed; everything else stays blurred.</summary>
-    private void SetVeilHole(PixelRect? hole)
+    /// <summary>
+    /// Dims everything but the given area; without one, this whole display (<paramref name="dimAll"/>: the area is on
+    /// another display) or nothing at all.
+    /// </summary>
+    private void SetVeilHole(PixelRect? hole, bool dimAll = false)
     {
+        Veil.Visibility = Show(dimAll || hole is { IsEmpty: false });
         if (hole is not { IsEmpty: false } area)
         {
             Veil.Clip = null;

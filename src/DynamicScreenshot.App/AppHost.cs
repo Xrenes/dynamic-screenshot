@@ -2,30 +2,27 @@ using System.Diagnostics;
 using System.Windows;
 using DynamicScreenshot.App.Capture;
 using DynamicScreenshot.App.Dialogs;
-using DynamicScreenshot.App.Editor;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.App.Settings;
-using DynamicScreenshot.Core.Editing;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
 namespace DynamicScreenshot.App;
 
 /// <summary>
-/// The running app: tray icon, global hotkey, settings, capture sessions and editor windows. It lives in the
-/// notification area: its windows have no taskbar buttons (unless chosen in Settings), and a left-click on the
-/// icon brings open editors back, or, with none open, shows Settings (or starts a capture, if chosen).
+/// The running app: tray icon, global hotkey, settings and capture sessions. It lives in the notification area:
+/// its windows have no taskbar buttons, and a left-click on the icon shows Settings (or starts a capture, if chosen).
 /// </summary>
-internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
+internal sealed partial class AppHost : ISettingsHost, IDisposable
 {
     private readonly SettingsStore _store;
     private readonly TrayIcon _tray;
     private readonly HotkeyManager _hotkeys;
+    private readonly HotkeyManager _printScreen; // only while this is the default screenshot app
     private readonly CaptureCoordinator _capture = new();
-    private readonly List<EditorWindow> _editors = [];
     private SettingsWindow? _settingsWindow;
-    private bool _trayHintShown;
+    private bool _hotkeyPaused;
     private bool _disposed;
 
     /// <param name="store">Where settings are kept; tests pass a store in a temporary folder.</param>
@@ -33,7 +30,7 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
     {
         _store = store ?? new SettingsStore();
         Settings = _store.Load();
-        _tray = new TrayIcon(EditorMenuEntries);
+        _tray = new TrayIcon();
         _tray.Clicked += (_, _) => OnTrayClicked();
         _tray.CaptureRequested += (_, _) => StartCapture();
         _tray.SettingsRequested += (_, _) => ShowSettings();
@@ -42,8 +39,12 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         _tray.UpdateCheckRequested += (_, _) => _ = CheckForUpdatesAsync(manual: true);
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += (_, _) => StartCapture();
+        _printScreen = new HotkeyManager();
+        _printScreen.Pressed += (_, _) => StartCapture();
+        _capture.ActiveChanged += (_, _) => PauseHotkeyWhileCapturing();
         _capture.Completed += OnCaptureCompleted;
         _capture.SettingsRequested += (_, _) => ShowSettings();
+        _capture.CustomColorsChanged += (_, colors) => SaveSettings(Settings with { CustomColors = colors });
         _capture.Failed += (_, message) => _tray.Notify("Capture failed", message, isWarning: true);
     }
 
@@ -53,15 +54,16 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
 
     public bool IsHotkeyRegistered => _hotkeys.Current is not null;
 
-    /// <summary>The open editor windows, including ones hidden in the notification area.</summary>
-    internal IReadOnlyList<EditorWindow> Editors => _editors;
-
     internal SettingsWindow? SettingsWindow => _settingsWindow;
+
+    internal TrayIcon Tray => _tray;
 
     public void Start(bool quiet)
     {
-        Log.Info("Dynamic Screenshot started.");
+        Log.Info("QShot started.");
+        BecomeDefaultOnFirstRun();
         RegisterHotkey(Settings.Hotkey, notifyOnFailure: true);
+        SyncPrintScreen(notifyOnFailure: true);
         SyncStartupRegistration();
         Updater.CleanUp();
         if (Updater.TakeWhatsNew() is { } updated)
@@ -71,12 +73,40 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         }
 
         _ = CheckForUpdatesLaterAsync();
-        if (Settings.ShowWelcome && !quiet)
+        if (!quiet)
         {
-            Notify("Dynamic Screenshot is running", $"Press {Settings.Hotkey} to capture. Click the icon in the notification area (^) for settings.");
+            Welcome();
+        }
+    }
+
+    /// <summary>The first time only: says where the app is and how to start a capture.</summary>
+    private void Welcome()
+    {
+        if (Settings.ShowWelcome)
+        {
+            Notify("QShot is running", $"Press {Settings.MainShortcut} to capture. Click the icon in the notification area (^) for settings.");
             SaveSettings(Settings with { ShowWelcome = false });
         }
     }
+
+    /// <summary>
+    /// The first start after installing (the installer opens the app) makes it the screenshot app straight away, with
+    /// no question: Print Screen opens it, and it starts with Windows. Both can be turned off in Settings, and that
+    /// choice is kept from then on (<see cref="AppSettings.DefaultAppAsked"/> marks it as decided).
+    /// </summary>
+    private void BecomeDefaultOnFirstRun()
+    {
+        if (Settings.DefaultAppAsked)
+        {
+            return;
+        }
+
+        Log.Info("First start: Print Screen opens this app, and it starts with Windows.");
+        SaveSettings(Settings with { IsDefaultScreenshotApp = true, DefaultAppAsked = true, LaunchAtStartup = true });
+    }
+
+    /// <summary>Gives Print Screen back to Windows (when uninstalling).</summary>
+    internal static void ReleasePrintScreen() => ChangePrintScreenSetting(PrintScreenKey.Release);
 
     public void StartCapture()
     {
@@ -91,15 +121,9 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         }
     }
 
-    /// <summary>Left-click on the tray icon: open editors come back first; otherwise Settings (or a capture).</summary>
+    /// <summary>Left-click on the tray icon: Settings (or a capture, if chosen).</summary>
     internal void OnTrayClicked()
     {
-        if (_editors.Count > 0)
-        {
-            ShowEditors();
-            return;
-        }
-
         if (Settings.TrayClick == TrayClickAction.Capture)
         {
             StartCapture();
@@ -108,20 +132,6 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         {
             ShowSettings();
         }
-    }
-
-    internal EditorWindow OpenEditor(PixelBuffer image, PixelRect screenArea) => OpenEditor(EditorDocument.Create(image), screenArea);
-
-    /// <summary>Opens a screenshot (with anything drawn on it) and carries on with the overlay's tool, if given.</summary>
-    internal EditorWindow OpenEditor(EditorDocument document, PixelRect screenArea, EditorStart? start = null)
-    {
-        var editor = new EditorWindow(document, this, screenArea, start);
-        editor.HiddenToTray += OnEditorHiddenToTray;
-        editor.Closed += (_, _) => _editors.Remove(editor);
-        _editors.Add(editor);
-        editor.Show();
-        editor.Activate();
-        return editor;
     }
 
     public void Notify(string title, string message, Action? onClick = null)
@@ -158,23 +168,41 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         var normalized = updated.Normalize();
         if (normalized.Hotkey != Settings.Hotkey || _hotkeys.Current is null)
         {
-            if (!_hotkeys.TryRegister(normalized.Hotkey, out hotkeyError))
+            if (!TryRegisterHotkey(normalized.Hotkey, out hotkeyError))
             {
                 RegisterHotkey(Settings.Hotkey, notifyOnFailure: false); // keep the previous shortcut working
+                SyncPrintScreen(notifyOnFailure: false);
                 return false;
             }
-
-            _tray.SetHotkeyText(normalized.Hotkey.ToString());
         }
 
+        var previous = Settings;
+        Settings = normalized;
+        if (!SyncPrintScreen(notifyOnFailure: false, out hotkeyError))
+        {
+            Settings = previous;
+            SyncPrintScreen(notifyOnFailure: false);
+            RegisterHotkey(Settings.Hotkey, notifyOnFailure: false);
+            return false;
+        }
+
+        Settings = previous; // SaveSettings tells the open windows what changed
         SaveSettings(normalized);
         SyncStartupRegistration();
         return true;
     }
 
-    public void SuspendHotkey() => _hotkeys.Unregister();
+    public void SuspendHotkey()
+    {
+        _hotkeys.Unregister();
+        _printScreen.Unregister();
+    }
 
-    public void ResumeHotkey() => RegisterHotkey(Settings.Hotkey, notifyOnFailure: false);
+    public void ResumeHotkey()
+    {
+        RegisterHotkey(Settings.Hotkey, notifyOnFailure: false);
+        SyncPrintScreen(notifyOnFailure: false);
+    }
 
     public void OpenSettings() => ShowSettings();
 
@@ -211,16 +239,6 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
     public void Exit()
     {
         Log.Info("Exit requested from the tray.");
-        if (!ConfirmDiscardingUnsavedEditors())
-        {
-            return;
-        }
-
-        foreach (var editor in _editors.ToList())
-        {
-            editor.DiscardAndClose();
-        }
-
         Application.Current.Shutdown();
     }
 
@@ -233,73 +251,18 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
 
         _disposed = true;
         _hotkeys.Dispose();
+        _printScreen.Dispose();
         _tray.Dispose();
     }
 
-    private void ShowEditors()
-    {
-        foreach (var editor in _editors.ToList())
-        {
-            editor.ShowFromTray();
-        }
-    }
-
-    private IReadOnlyList<TrayMenuEntry> EditorMenuEntries() => _editors
-        .Select(editor => new TrayMenuEntry($"Show editor  ({editor.Document.Width:N0} × {editor.Document.Height:N0})", editor.ShowFromTray))
-        .ToList();
-
-    /// <summary>The first time an editor hides in the tray, say where it went (even with notifications off).</summary>
-    private void OnEditorHiddenToTray(object? sender, EventArgs e)
-    {
-        if (_trayHintShown)
-        {
-            return;
-        }
-
-        _trayHintShown = true;
-        _tray.Notify(
-            "The editor is still open",
-            "It's in the notification area. Click the Dynamic Screenshot icon (next to the clock, or under the ^ arrow) to bring it back.",
-            isWarning: false,
-            ShowEditors);
-    }
-
-    /// <summary>Exiting closes every editor; ask first when some screenshots were never saved or copied.</summary>
-    private bool ConfirmDiscardingUnsavedEditors()
-    {
-        var unsaved = _editors.Where(editor => editor.HasUnsavedWork).ToList();
-        if (unsaved.Count == 0)
-        {
-            return true;
-        }
-
-        ShowEditors();
-        string message = unsaved.Count == 1
-            ? "One screenshot hasn't been saved or copied yet. Exiting closes it."
-            : $"{unsaved.Count} screenshots haven't been saved or copied yet. Exiting closes them.";
-        return MessageDialog.Show(unsaved[^1], "Exit Dynamic Screenshot?", message, primary: "Exit", secondary: "Keep editing", danger: true);
-    }
-
     /// <summary>
-    /// The overlay closed with a result: open it in the editor (Enter, Done), or carry out the quick action picked on
-    /// the action bar (copy, save, print, copy text).
+    /// The overlay closed with a result: carry out the action picked on the action bar (copy, save, print, copy text).
     /// </summary>
     private async void OnCaptureCompleted(object? sender, CaptureResult result)
     {
         try
         {
-            if (result.Action != CaptureAction.Edit)
-            {
-                await RunQuickActionAsync(result);
-                return;
-            }
-
-            if (Settings.CopyToClipboardOnCapture)
-            {
-                await CopyCaptureAsync(result.Document, notify: false);
-            }
-
-            OpenEditor(result.Document, result.ScreenArea, result.Start);
+            await RunQuickActionAsync(result);
         }
         catch (Exception ex)
         {
@@ -308,22 +271,105 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
         }
     }
 
+    /// <summary>Registers the capture shortcut; Print Screen is first freed from Windows and from the default-app key.</summary>
+    private bool TryRegisterHotkey(HotkeyGesture gesture, out string? error)
+    {
+        if (gesture == HotkeyGesture.PrintScreen)
+        {
+            _printScreen.Unregister();
+            ChangePrintScreenSetting(PrintScreenKey.Take);
+        }
+
+        return _hotkeys.TryRegister(gesture, out error);
+    }
+
+    /// <summary>
+    /// A shortcut that is an ordinary key (Enter, a letter, Ctrl + C) belongs to the capture itself while one is open:
+    /// for its tools, for typing text, for saving and copying.
+    /// </summary>
+    private void PauseHotkeyWhileCapturing()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_capture.IsActive && _hotkeys.Current is { ReplacesUsualKey: true })
+        {
+            _hotkeys.Unregister();
+            _hotkeyPaused = true;
+        }
+        else if (!_capture.IsActive && _hotkeyPaused)
+        {
+            _hotkeyPaused = false;
+            RegisterHotkey(Settings.Hotkey, notifyOnFailure: true);
+        }
+    }
+
     private void RegisterHotkey(HotkeyGesture gesture, bool notifyOnFailure)
     {
-        if (_hotkeys.TryRegister(gesture, out var error))
+        if (TryRegisterHotkey(gesture, out var error))
         {
-            _tray.SetHotkeyText(gesture.ToString());
+            ShowShortcut();
             Log.Info($"Hotkey {gesture} registered.");
             return;
         }
 
-        _tray.SetHotkeyText(null);
+        ShowShortcut();
         Log.Warn($"Hotkey registration failed: {error}");
         if (notifyOnFailure)
         {
             _tray.Notify("Shortcut unavailable", error ?? $"{gesture} could not be registered.", isWarning: true, ShowSettings);
         }
     }
+
+    private void SyncPrintScreen(bool notifyOnFailure)
+    {
+        if (!SyncPrintScreen(notifyOnFailure, out var error))
+        {
+            Log.Warn($"Print Screen: {error}");
+        }
+    }
+
+    /// <summary>Takes Print Screen as the default screenshot app, or gives it back, as the settings say.</summary>
+    private bool SyncPrintScreen(bool notifyOnFailure, out string? error)
+    {
+        error = null;
+        if (!Settings.IsDefaultScreenshotApp)
+        {
+            _printScreen.Unregister();
+            ChangePrintScreenSetting(Settings.Hotkey == HotkeyGesture.PrintScreen ? PrintScreenKey.Take : PrintScreenKey.Release);
+            ShowShortcut();
+            return true;
+        }
+
+        ChangePrintScreenSetting(PrintScreenKey.Take); // first, so Windows lets go of the key
+        bool registered = _hotkeys.Current == HotkeyGesture.PrintScreen // also chosen as the other shortcut
+            || _printScreen.Current is not null
+            || _printScreen.TryRegister(HotkeyGesture.PrintScreen, out error);
+        ShowShortcut();
+        if (!registered && notifyOnFailure)
+        {
+            _tray.Notify("Print Screen is taken", "Another app is using the Print Screen key. Turn it off there, then start QShot again.", isWarning: true, ShowSettings);
+        }
+
+        return registered;
+    }
+
+    private static void ChangePrintScreenSetting(Action change)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Log.Warn("Could not change the Windows Print Screen setting.", ex);
+        }
+    }
+
+    /// <summary>The tray icon names the main shortcut that works.</summary>
+    private void ShowShortcut() => _tray.SetHotkeyText((_printScreen.Current ?? _hotkeys.Current)?.ToString());
 
     private void SaveSettings(AppSettings settings)
     {
@@ -396,7 +442,7 @@ internal sealed partial class AppHost : IEditorHost, ISettingsHost, IDisposable
             {
                 if (manual)
                 {
-                    _tray.Notify("You're up to date", $"Dynamic Screenshot {Updater.CurrentVersion.ToString(3)} is the latest version.");
+                    _tray.Notify("You're up to date", $"QShot {Updater.CurrentVersion.ToString(3)} is the latest version.");
                 }
 
                 return;

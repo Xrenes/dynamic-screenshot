@@ -40,7 +40,7 @@ internal sealed class LiveMarksWindow : Window
         Top = 0;
         Width = 1;
         Height = 1;
-        Title = "Dynamic Screenshot — marks";
+        Title = "QShot — marks";
         _canvas.Children.Add(_surface);
         Content = _canvas;
 

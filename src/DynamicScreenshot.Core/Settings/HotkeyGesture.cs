@@ -19,35 +19,51 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
 
     public static HotkeyGesture Default { get; } = new(HotkeyModifiers.Alt, KeyS);
 
+    /// <summary>Print Screen on its own, the key people expect to take a screenshot.</summary>
+    public static HotkeyGesture PrintScreen { get; } = new(HotkeyModifiers.None, VirtualKeyNames.PrintScreen);
+
     public bool IsValid =>
         (Modifiers & ~AllModifiers) == 0
         && VirtualKeyNames.TryGetName(VirtualKey, out _)
-        && (Modifiers != HotkeyModifiers.None || VirtualKeyNames.AllowsNoModifier(VirtualKey));
+        && (Modifiers != HotkeyModifiers.None || VirtualKey != VirtualKeyNames.Escape); // Esc alone closes things
+
+    /// <summary>
+    /// Whether taking this shortcut everywhere gets in the way of ordinary use: a key that types or moves the cursor on
+    /// its own, with Shift, or with Ctrl (such as Ctrl + C). Print Screen, Pause and the F-keys don't.
+    /// </summary>
+    public bool ReplacesUsualKey =>
+        Modifiers is HotkeyModifiers.None or HotkeyModifiers.Shift or HotkeyModifiers.Control && !VirtualKeyNames.IsFreeKey(VirtualKey);
 
     public override string ToString()
     {
-        var parts = new List<string>(5);
-        if (Modifiers.HasFlag(HotkeyModifiers.Control))
+        string key = VirtualKeyNames.TryGetName(VirtualKey, out var name) ? name : $"0x{VirtualKey:X2}";
+        return Modifiers == HotkeyModifiers.None ? key : $"{Describe(Modifiers)} + {key}";
+    }
+
+    /// <summary>The modifiers as text, such as <c>Ctrl + Shift</c>.</summary>
+    public static string Describe(HotkeyModifiers modifiers)
+    {
+        var parts = new List<string>(4);
+        if (modifiers.HasFlag(HotkeyModifiers.Control))
         {
             parts.Add("Ctrl");
         }
 
-        if (Modifiers.HasFlag(HotkeyModifiers.Alt))
+        if (modifiers.HasFlag(HotkeyModifiers.Alt))
         {
             parts.Add("Alt");
         }
 
-        if (Modifiers.HasFlag(HotkeyModifiers.Shift))
+        if (modifiers.HasFlag(HotkeyModifiers.Shift))
         {
             parts.Add("Shift");
         }
 
-        if (Modifiers.HasFlag(HotkeyModifiers.Windows))
+        if (modifiers.HasFlag(HotkeyModifiers.Windows))
         {
             parts.Add("Win");
         }
 
-        parts.Add(VirtualKeyNames.TryGetName(VirtualKey, out var name) ? name : $"0x{VirtualKey:X2}");
         return string.Join(" + ", parts);
     }
 
@@ -114,6 +130,7 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
 public static class VirtualKeyNames
 {
     public const int PrintScreen = 0x2C;
+    public const int Escape = 0x1B;
     private const int Pause = 0x13;
     private const int F1 = 0x70;
     private const int F24 = 0x87;
@@ -139,8 +156,8 @@ public static class VirtualKeyNames
         return !string.IsNullOrWhiteSpace(name) && CodesByName.TryGetValue(name.Trim(), out code);
     }
 
-    /// <summary>Keys that are acceptable on their own (without Ctrl/Alt/Shift/Win).</summary>
-    public static bool AllowsNoModifier(int code) => code is PrintScreen or Pause or (>= F1 and <= F24);
+    /// <summary>Keys that don't type anything or move the cursor.</summary>
+    internal static bool IsFreeKey(int code) => code is PrintScreen or Pause or (>= F1 and <= F24);
 
     private static Dictionary<int, string> BuildNames()
     {
@@ -174,6 +191,52 @@ public static class VirtualKeyNames
         names[0x23] = "End";
         names[0x21] = "PageUp";
         names[0x22] = "PageDown";
+        names[Escape] = "Esc";
+        names[0x03] = "Break"; // Ctrl + Pause
+        names[0x08] = "Backspace";
+        names[0x09] = "Tab";
+        names[0x0D] = "Enter";
+        names[0x14] = "CapsLock";
+        names[0x25] = "Left";
+        names[0x26] = "Up";
+        names[0x27] = "Right";
+        names[0x28] = "Down";
+        names[0x5D] = "Menu";
+        names[0x6A] = "Num*";
+        names[0x6B] = "NumPlus"; // no "+" in a name: it separates the keys
+        names[0x6D] = "Num-";
+        names[0x6E] = "Num.";
+        names[0x6F] = "Num/";
+        names[0x90] = "NumLock";
+        names[0x91] = "ScrollLock";
+        names[0xBA] = ";";
+        names[0xBB] = "=";
+        names[0xBC] = ",";
+        names[0xBD] = "-";
+        names[0xBE] = ".";
+        names[0xBF] = "/";
+        names[0xC0] = "`";
+        names[0xDB] = "[";
+        names[0xDC] = "\\";
+        names[0xDD] = "]";
+        names[0xDE] = "'";
+        names[0xAD] = "Mute";
+        names[0xAE] = "VolumeDown";
+        names[0xAF] = "VolumeUp";
+        names[0xB0] = "NextTrack";
+        names[0xB1] = "PreviousTrack";
+        names[0xB2] = "StopMedia";
+        names[0xB3] = "PlayPause";
+
+        // Any other key a keyboard may have goes by its number. Mouse buttons and Ctrl, Alt, Shift and Win are not keys here.
+        for (int code = 0x07; code < 0xFF; code++)
+        {
+            if (code is not ((>= 0x10 and <= 0x12) or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5) or 0xE7))
+            {
+                names.TryAdd(code, $"Key{code:X2}");
+            }
+        }
+
         return names;
     }
 

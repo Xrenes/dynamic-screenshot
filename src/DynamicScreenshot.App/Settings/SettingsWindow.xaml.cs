@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using DynamicScreenshot.App.Capture;
+using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Settings;
@@ -14,7 +15,7 @@ namespace DynamicScreenshot.App.Settings;
 
 /// <summary>
 /// Settings in four pages: General (tray icon click, taskbar, startup, notifications), Capture (shortcut recorder,
-/// blur and dim), Saving (folder, formats) and Editor &amp; tools (toolbar tools, default color, font, size and
+/// blur and dim), Saving (folder, formats) and Drawing tools (toolbar tools, default color, font, size and
 /// text style; see the Tools partial). Nothing changes until Save.
 /// </summary>
 internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
@@ -23,6 +24,7 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
     private HotkeyGesture _hotkey;
     private string _folder;
     private bool _recording;
+    private KeyRecorder? _recorder;
     private bool _autoLook;
     private double _shownBlur;
     private double _shownDim;
@@ -41,8 +43,18 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
         ShowPage(NavGeneral);
 
         PreviewKeyDown += OnPreviewKeyDown;
+        Deactivated += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(); // never holds the keyboard while another window is in use
+            }
+
+            _recorder?.Dispose();
+        };
         Closed += (_, _) =>
         {
+            _recorder?.Dispose();
             if (_recording)
             {
                 _host.ResumeHotkey();
@@ -79,15 +91,14 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
         _hotkey = settings.Hotkey;
         _folder = settings.SaveFolder;
         HotkeyButton.Content = _hotkey.ToString();
+        DefaultApp.IsChecked = settings.IsDefaultScreenshotApp;
         TrayOpensSettings.IsChecked = settings.TrayClick == TrayClickAction.OpenSettings;
         TrayStartsCapture.IsChecked = settings.TrayClick == TrayClickAction.Capture;
-        ShowEditorInTaskbar.IsChecked = settings.ShowEditorInTaskbar;
         StartWithWindows.IsChecked = settings.LaunchAtStartup;
         ShowNotifications.IsChecked = settings.ShowNotifications;
-        // Automatic blur/dim shows what this screen gets; moving a slider makes it the user's own choice.
+        // Automatic blur/dim shows what is used; moving a slider makes it the user's own choice.
         _autoLook = settings.AutoOverlayLook;
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var look = settings.LookFor((int)Math.Round(SystemParameters.PrimaryScreenHeight * scale), scale);
+        var look = settings.Look;
         _shownBlur = look.BlurStrength;
         _shownDim = Math.Round(look.DimOpacity * 100);
         BlurSlider.Value = _shownBlur;
@@ -119,11 +130,19 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
             return;
         }
 
+        _recorder?.Dispose();
+        _recorder = new KeyRecorder { Pressed = OnShortcutPressed, ModifiersChanged = ShowHeldModifiers };
+        if (!_recorder.IsListening)
+        {
+            HotkeyStatus.Text = "The keyboard can't be read right now. Try again.";
+            return;
+        }
+
         _recording = true;
-        _host.SuspendHotkey(); // so pressing the current shortcut reaches this window
+        _host.SuspendHotkey(); // so the current shortcut can be picked again
         HotkeyButton.Tag = "recording";
         HotkeyButton.Content = "Press a shortcut…";
-        HotkeyStatus.Text = "Use Ctrl, Alt, Shift or Win with a letter, number or F-key. Esc cancels.";
+        HotkeyStatus.Text = "Press PrtSc, any other key, or keys together. Esc cancels.";
     }
 
     private void OnResetHotkey(object sender, RoutedEventArgs e)
@@ -147,68 +166,43 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
                 Close();
                 e.Handled = true;
             }
-
-            return;
         }
+    }
 
-        e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
+    /// <summary>A key was pressed while recording: it becomes the shortcut (Esc on its own cancels).</summary>
+    private bool OnShortcutPressed(HotkeyGesture gesture)
+    {
+        if (gesture == new HotkeyGesture(HotkeyModifiers.None, VirtualKeyNames.Escape))
         {
             StopRecording();
-            return;
+            HotkeyStatus.Text = "Kept as it was.";
+            return true;
         }
 
-        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-        {
-            return; // wait for the main key
-        }
-
-        var gesture = new HotkeyGesture(CurrentModifiers(), KeyInterop.VirtualKeyFromKey(key));
         if (!gesture.IsValid)
         {
-            HotkeyStatus.Text = $"{gesture} can't be used. Add Ctrl, Alt or Shift, or use a letter, number or F-key.";
-            return;
+            HotkeyStatus.Text = "That key can't be used. Try another one.";
+            return false;
         }
 
         _hotkey = gesture;
         StopRecording();
-        HotkeyStatus.Text = "Applied when you press Save.";
+        HotkeyStatus.Text = gesture.ReplacesUsualKey
+            ? $"Careful: {gesture} will start a capture in every app instead of its usual job. Press Save to use it."
+            : "Applied when you press Save.";
+        return true;
     }
+
+    private void ShowHeldModifiers(HotkeyModifiers held) =>
+        HotkeyButton.Content = held == HotkeyModifiers.None ? "Press a shortcut…" : $"{HotkeyGesture.Describe(held)} + …";
 
     private void StopRecording()
     {
         _recording = false;
+        _recorder?.Finish();
         HotkeyButton.Tag = null;
         HotkeyButton.Content = _hotkey.ToString();
         _host.ResumeHotkey();
-    }
-
-    private static HotkeyModifiers CurrentModifiers()
-    {
-        var modifiers = HotkeyModifiers.None;
-        var held = Keyboard.Modifiers;
-        if (held.HasFlag(ModifierKeys.Control))
-        {
-            modifiers |= HotkeyModifiers.Control;
-        }
-
-        if (held.HasFlag(ModifierKeys.Alt))
-        {
-            modifiers |= HotkeyModifiers.Alt;
-        }
-
-        if (held.HasFlag(ModifierKeys.Shift))
-        {
-            modifiers |= HotkeyModifiers.Shift;
-        }
-
-        if (held.HasFlag(ModifierKeys.Windows))
-        {
-            modifiers |= HotkeyModifiers.Windows;
-        }
-
-        return modifiers;
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)
@@ -272,7 +266,7 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
             StopRecording();
         }
 
-        Populate(new AppSettings() with { ShowWelcome = _host.Settings.ShowWelcome });
+        Populate(new AppSettings() with { ShowWelcome = _host.Settings.ShowWelcome, IsDefaultScreenshotApp = DefaultApp.IsChecked == true });
         HotkeyStatus.Text = "Applied when you press Save.";
         ErrorText.Visibility = Visibility.Collapsed;
         VersionText.Text = "Defaults restored. Press Save to keep them.";
@@ -288,8 +282,9 @@ internal partial class SettingsWindow : Window, IStepsAsideDuringCapture
         var updated = _host.Settings with
         {
             Hotkey = _hotkey,
+            IsDefaultScreenshotApp = DefaultApp.IsChecked == true,
+            DefaultAppAsked = true, // saved here, on or off, it is the user's choice: never changed for them again
             TrayClick = TrayStartsCapture.IsChecked == true ? TrayClickAction.Capture : TrayClickAction.OpenSettings,
-            ShowEditorInTaskbar = ShowEditorInTaskbar.IsChecked == true,
             LaunchAtStartup = StartWithWindows.IsChecked == true,
             ShowNotifications = ShowNotifications.IsChecked == true,
             AutoOverlayLook = IsLookAutomatic,

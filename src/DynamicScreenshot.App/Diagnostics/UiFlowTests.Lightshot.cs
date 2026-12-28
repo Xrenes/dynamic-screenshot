@@ -3,9 +3,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using DynamicScreenshot.App.Capture;
+using DynamicScreenshot.App.Controls;
 using DynamicScreenshot.App.Interop;
 using DynamicScreenshot.App.Services;
 using DynamicScreenshot.Core.Editing;
+using DynamicScreenshot.Core.Export;
 using DynamicScreenshot.Core.Imaging;
 using DynamicScreenshot.Core.Settings;
 
@@ -46,6 +48,7 @@ internal static partial class UiFlowTests
             }
 
             Save(ScreenCapture.Capture(stage), folder, "ui-overlay-selected.png");
+            check.Expect(overlay.Veil.IsVisible && overlay.DimRect.Opacity is > 0.1 and <= 0.3 && overlay.BlurImage.Effect is null, "around the area the screen is only lightly darkened, not blurred");
             check.Expect(overlay.ToolPanel.IsVisible && overlay.ActionPanel.IsVisible, "the tool bar and the action bar appear with the area");
             var tools = overlay.ToolPanel.PointToScreen(new Point(0, 0));
             var actions = overlay.ActionPanel.PointToScreen(new Point(0, 0));
@@ -116,9 +119,6 @@ internal static partial class UiFlowTests
             await InputDriver.ClickAsync(Center(overlay.SaveButton));
             check.Expect(overlay.OutputCard.IsVisible, "Save opens its options (format, size, quick save or save as)");
             await InputDriver.KeysAsync(InputDriver.Escape);
-            await InputDriver.ClickAsync(Center(overlay.CopyButton));
-            check.Expect(overlay.OutputCard.IsVisible, "Copy opens its options (image, half size, text)");
-            await InputDriver.KeysAsync(InputDriver.Escape);
             check.Expect(!overlay.OutputCard.IsVisible && coordinator.IsActive, "Esc closes the options and keeps the area");
 
             var before = overlay.SelectedArea;
@@ -152,6 +152,72 @@ internal static partial class UiFlowTests
                     $"R draws a rectangle and Ctrl + C copies the area with it (got {result?.Action}, {result?.Document.Annotations.Count} mark(s))");
             }
 
+            result = null;
+            if (await OpenAndSelectAsync(coordinator, screen, check) is { } copying)
+            {
+                await InputDriver.ClickAsync(Center(copying.CopyButton));
+                await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
+                check.Expect(result is { Action: CaptureAction.Copy, Image.Width: 400, Image.Height: 300 }, $"the Copy button copies at once, with no options (got {result?.Action})");
+            }
+
+            // A large area: the save options sit beside the action bar, and choosing PDF keeps their buttons in view.
+            result = null;
+            coordinator.Start(new AppSettings());
+            await Task.Delay(700);
+            await InputDriver.DragAsync(new Point(screen.X + 40, screen.Y + 30), new Point(screen.Right - 40, screen.Bottom - 30));
+            if (Overlays().FirstOrDefault(o => o.Monitor.IsPrimary) is { } big)
+            {
+                await InputDriver.ClickAsync(Center(big.SaveButton));
+                var pdf = Descendants<RadioButton>(big.OutputCard).FirstOrDefault(r => r.Content as string == "PDF");
+                if (pdf is not null)
+                {
+                    await InputDriver.ClickAsync(Center(pdf));
+                }
+
+                await Task.Delay(300);
+                var bar = ScreenRect(big.ActionPanel);
+                var buttons = Descendants<Button>(big.OutputCard).Where(b => b.Content is "Quick save" or "Save as…").Select(ScreenRect).ToList();
+                var shown = new Rect(screen.X, screen.Y, screen.Width, screen.Height);
+                check.Expect(
+                    pdf is not null && buttons.Count == 2 && buttons.All(r => shown.Contains(r) && !r.IntersectsWith(bar)) && !ScreenRect(big.OutputCard).IntersectsWith(bar),
+                    $"PDF on a large area: Quick save and Save as… stay in view, clear of the action bar (bar {bar}; card {ScreenRect(big.OutputCard)} visible {big.OutputCard.IsVisible}; buttons {string.Join(", ", buttons)}; area {big.SelectedArea})");
+                await InputDriver.ClickAsync(Center(Descendants<Button>(big.OutputCard).First(b => b.Content is "Quick save")));
+                await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
+                check.Expect(result is { Action: CaptureAction.Save, Export.Format: ExportFormat.Pdf }, $"and Quick save saves it as PDF (got {result?.Action} {result?.Export?.Format})");
+            }
+
+            // Display keys and Ctrl + Enter: every display in one picture (kept in memory only).
+            result = null;
+            coordinator.Start(new AppSettings());
+            await Task.Delay(700);
+            await InputDriver.KeysAsync((byte)'1');
+            var first = coordinator.Displays.FirstOrDefault();
+            check.Expect(first is { IsActive: true, OffersFullScreen: true }, "1 moves the keyboard to the leftmost display, offered whole");
+            await InputDriver.KeysAsync(InputDriver.Control, InputDriver.Enter);
+            await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
+            var desktop = Monitors.VirtualBounds(Monitors.GetAll());
+            check.Expect(
+                result is { Action: CaptureAction.Save } && result.Image.Width == desktop.Width && result.Image.Height == desktop.Height,
+                $"Ctrl + Enter saves all displays as one picture (got {result?.Image.Width}×{result?.Image.Height}, desktop {desktop.Width}×{desktop.Height})");
+
+            // Straight after opening: the whole screen, clear, and Enter takes all of it (kept in memory only).
+            result = null;
+            coordinator.Start(new AppSettings());
+            await Task.Delay(700);
+            if (Overlays().FirstOrDefault(o => o.IsActive) is { } fresh)
+            {
+                check.Expect(fresh.OffersFullScreen && fresh.SelectionFrame.IsVisible && !fresh.Veil.IsVisible && !fresh.HoverFrame.IsVisible, "it opens on the whole screen, framed and not darkened");
+                await InputDriver.KeysAsync(InputDriver.Enter);
+                await WaitUntil(() => result is not null, TimeSpan.FromSeconds(3));
+                check.Expect(
+                    result is { Action: CaptureAction.Save } && result.Image.Width == fresh.Monitor.Bounds.Width && result.Image.Height == fresh.Monitor.Bounds.Height,
+                    $"Enter straight away saves the whole screen (got {result?.Image.Width}×{result?.Image.Height})");
+            }
+            else
+            {
+                check.Expect(false, "the overlay has the keyboard when it opens");
+            }
+
             return check.Result("Lightshot-style overlay: select, resize on the spot, tool bar beside and action bar under the area, pen and arrow, undo, color panel, Esc in layers, move, Enter and Ctrl + C.");
         }
         finally
@@ -163,6 +229,153 @@ internal static partial class UiFlowTests
 
             backdrop.Close();
         }
+    }
+
+    /// <summary>
+    /// Recoloring what is already drawn: Select picks a mark, a color in the panel recolors it (one undo step), and the
+    /// color picker at the end of the row adds any color, which joins the row and recolors the mark too.
+    /// </summary>
+    public static async Task<(bool Passed, string Details)> OverlayRecolorAsync(string folder)
+    {
+        var check = new Checklist();
+        var primary = Monitors.GetAll().FirstOrDefault(m => m.IsPrimary);
+        if (primary is null)
+        {
+            return (false, "No primary display was found.");
+        }
+
+        var screen = primary.Bounds;
+        var stage = new PixelRect(screen.X + 220, screen.Y + 130, 560, 480);
+        var backdrop = ShowBackdrop(stage, primary.Scale);
+        var coordinator = new CaptureCoordinator();
+        string? saved = null;
+        coordinator.CustomColorsChanged += (_, list) => saved = list;
+        try
+        {
+            await Task.Delay(300);
+            var overlay = await OpenAndSelectAsync(coordinator, screen, check);
+            if (overlay is null)
+            {
+                return check.Result(string.Empty);
+            }
+
+            // A pen line and a rectangle, in the starting color.
+            await InputDriver.KeysAsync((byte)'P');
+            await InputDriver.DragAsync(new Point(screen.X + 360, screen.Y + 260), new Point(screen.X + 520, screen.Y + 260));
+            await InputDriver.KeysAsync((byte)'R');
+            await InputDriver.DragAsync(new Point(screen.X + 380, screen.Y + 330), new Point(screen.X + 560, screen.Y + 430));
+            check.Expect(overlay.MarkCount == 2, $"a pen line and a rectangle are drawn ({overlay.MarkCount} marks)");
+            var pen = overlay.Document.Annotations.OfType<StrokeAnnotation>().FirstOrDefault();
+            var box = overlay.Document.Annotations.OfType<ShapeAnnotation>().FirstOrDefault();
+            if (pen is null || box is null || overlay.ColorButton is not { } colorButton)
+            {
+                check.Expect(false, "the marks or the color button are missing, so nothing more was tried");
+                return check.Result(string.Empty);
+            }
+
+            var start = pen.Color;
+            await InputDriver.KeysAsync((byte)'V');
+            await InputDriver.ClickAsync(new Point(screen.X + 440, screen.Y + 260));
+            check.Expect(overlay.SelectedId == pen.Id, "Select, then a click on the pen line picks it");
+            await InputDriver.ClickAsync(Center(colorButton));
+            check.Expect(overlay.OptionsCard.IsVisible, "the color button opens the colors");
+            var swatches = Descendants<RadioButton>(overlay.OptionsHost).ToList();
+            var other = swatches.FirstOrDefault(s => s.Tag is ArgbColor c && c != start);
+            check.Expect(swatches.Any(s => s.IsChecked == true && s.Tag is ArgbColor c && c == start), "the panel shows the picked line's color");
+            if (other?.Tag is ArgbColor otherColor)
+            {
+                await InputDriver.ClickAsync(Center(other));
+                check.Expect(overlay.Document.Find(pen.Id) is StrokeAnnotation { } p && p.Color == otherColor, $"clicking {otherColor} recolors the pen line that is already drawn");
+                check.Expect(overlay.Document.Find(box.Id) is ShapeAnnotation { } b && b.Color == box.Color, "the rectangle keeps its own color");
+            }
+
+            // Any color: the picker's button is last in the row; a picked color joins the row just before it.
+            var add = Descendants<Button>(overlay.OptionsHost).FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Pick any color");
+            var row = add?.Parent as Panel;
+            check.Expect(add is not null && row is not null && row.Children[^1] == add, "the color picker's button is at the end of the row");
+            if (add is not null && row is not null)
+            {
+                // Pick the rectangle first: a newly picked mark shows in the open panel.
+                await InputDriver.ClickAsync(new Point(screen.X + 560, screen.Y + 380));
+                check.Expect(overlay.SelectedId == box.Id, "a click on the rectangle's edge picks it instead");
+                if (!overlay.OptionsCard.IsVisible)
+                {
+                    await InputDriver.ClickAsync(Center(colorButton)); // a click on the drawing may close the panel
+                }
+
+                add = Descendants<Button>(overlay.OptionsHost).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Pick any color");
+                row = (Panel)add.Parent;
+                int before = row.Children.Count;
+                await InputDriver.ClickAsync(Center(add));
+                var picker = Descendants<ColorPickerPanel>(overlay.OptionsHost).FirstOrDefault();
+                check.Expect(picker is not null && picker.HexBox.IsKeyboardFocused, "the color picker opens under the row, ready for a hex code");
+                if (picker is not null)
+                {
+                    Save(ScreenCapture.Capture(stage.Union(ScreenRectPixels(overlay.OptionsCard))), folder, "ui-overlay-color-picker.png");
+                    foreach (char key in "1E90FF")
+                    {
+                        await InputDriver.KeysAsync((byte)key);
+                    }
+
+                    check.Expect(picker.Color == ArgbColor.FromRgb(0x1E, 0x90, 0xFF), $"typing 1E90FF sets the picker ({picker.Color})");
+                    check.Expect(coordinator.IsActive && overlay.ActiveTool == EditorTool.Select, "typing a hex code doesn't trigger tool shortcuts (E, F)");
+                    await InputDriver.KeysAsync(InputDriver.Enter);
+                    var blue = ArgbColor.FromRgb(0x1E, 0x90, 0xFF);
+                    check.Expect(coordinator.IsActive, "Enter in the hex box adds the color and doesn't finish the capture");
+                    check.Expect(overlay.Document.Find(box.Id) is ShapeAnnotation { } b && b.Color == blue, "the picked color recolors the rectangle");
+                    check.Expect(
+                        row.Children.Count == before + 1 && row.Children[^2] is RadioButton { Tag: ArgbColor kept } && kept == blue && row.Children[^1] == add,
+                        "the picked color joins the row, and the picker's button stays at the end");
+                    check.Expect(saved == "#1E90FF" && coordinator.CustomColorList.Contains(blue), $"the picked color is kept for next time ('{saved}')");
+                    await InputDriver.KeysAsync(InputDriver.Control, (byte)'Z');
+                    check.Expect(overlay.Document.Find(box.Id) is ShapeAnnotation { } undone && undone.Color == box.Color, "Ctrl + Z puts the rectangle's color back");
+                }
+            }
+
+            // Esc while typing a hex code closes the colors at once; the next Esc puts the tool down.
+            if (overlay.ColorButton is { } again)
+            {
+                if (!overlay.OptionsCard.IsVisible)
+                {
+                    await InputDriver.ClickAsync(Center(again));
+                }
+
+                var picker = Descendants<ColorPickerPanel>(overlay.OptionsHost).FirstOrDefault();
+                if (picker is null && Descendants<Button>(overlay.OptionsHost).FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Pick any color") is { } plus)
+                {
+                    await InputDriver.ClickAsync(Center(plus));
+                    picker = Descendants<ColorPickerPanel>(overlay.OptionsHost).FirstOrDefault();
+                }
+
+                if (picker is not null)
+                {
+                    await InputDriver.ClickAsync(Center(picker.HexBox));
+                    check.Expect(picker.HexBox.IsKeyboardFocused, "a click in the hex box lets you type a code");
+                    await InputDriver.KeysAsync(InputDriver.Escape);
+                    check.Expect(!overlay.OptionsCard.IsVisible && coordinator.IsActive, "Esc while typing a hex code closes the colors at once, and the area stays");
+                    await InputDriver.KeysAsync(InputDriver.Escape);
+                    check.Expect(overlay.ActiveTool is null && coordinator.IsActive, "the next Esc puts the tool down");
+                }
+            }
+
+            for (int i = 0; i < 3 && coordinator.IsActive; i++)
+            {
+                await InputDriver.KeysAsync(InputDriver.Escape); // only while the overlay is open: never to another app
+            }
+
+            return check.Result("Select + a color recolors a drawn pen line and rectangle (one undo step); the color picker at the end of the row adds any color, which joins the row, recolors the picked mark and is kept; Esc in the hex box closes the colors at once.");
+        }
+        finally
+        {
+            coordinator.Cancel();
+            backdrop.Close();
+        }
+    }
+
+    private static PixelRect ScreenRectPixels(FrameworkElement element)
+    {
+        var r = ScreenRect(element);
+        return new PixelRect((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height);
     }
 
     /// <summary>
@@ -255,6 +468,9 @@ internal static partial class UiFlowTests
         check.Expect(overlay.MarkCount == 1 && !overlay.PreviewCard.IsVisible, $"{input}: the drawing is still there and the preview is gone again");
         check.Expect(!overlay.IsScanLit && !overlay.LiveMarksShown, $"{input}: no direction lit, and the overlay shows the drawing itself again");
     }
+
+    private static Rect ScreenRect(FrameworkElement element) =>
+        new(element.PointToScreen(new Point(0, 0)), element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight)));
 
     /// <summary>Opens the overlay and drags out a 400 × 300 area on the test backdrop.</summary>
     private static async Task<CaptureOverlayWindow?> OpenAndSelectAsync(CaptureCoordinator coordinator, PixelRect screen, Checklist check)

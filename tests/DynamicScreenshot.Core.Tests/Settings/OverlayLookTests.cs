@@ -4,24 +4,13 @@ namespace DynamicScreenshot.Core.Tests.Settings;
 
 public sealed class OverlayLookTests
 {
-    [Theory]
-    [InlineData(768, 1.0, 9, 0.45)]   // 1366x768 laptop
-    [InlineData(1080, 1.0, 8, 0.42)]  // 1080p at 100%
-    [InlineData(1080, 1.5, 7, 0.40)]  // 1080p laptop at 150%
-    [InlineData(1440, 1.25, 7, 0.38)] // 1440p
-    [InlineData(2160, 2.0, 6, 0.35)]  // 4K at 200%
-    public void ForDisplay_PicksAStrongerLookForCoarserScreens(int height, double scale, double blur, double dim)
-    {
-        var look = OverlayLook.ForDisplay(height, scale);
-
-        Assert.Equal(blur, look.BlurStrength);
-        Assert.Equal(dim, look.DimOpacity, 3);
-    }
-
     [Fact]
-    public void ForDisplay_FallsBackToDefaults_ForUnknownDisplays()
+    public void Automatic_IsALightDimWithoutBlur()
     {
-        Assert.Equal(new OverlayLook(AppSettings.DefaultBlur, AppSettings.DefaultDim), OverlayLook.ForDisplay(0, double.NaN));
+        var look = new AppSettings().Look;
+
+        Assert.Equal(0, look.BlurStrength);
+        Assert.InRange(look.DimOpacity, 0.15, 0.3);
     }
 
     [Fact]
@@ -29,7 +18,7 @@ public sealed class OverlayLookTests
     {
         var settings = new AppSettings { AutoOverlayLook = false, BlurStrength = 20, DimOpacity = 0.1 };
 
-        Assert.Equal(new OverlayLook(20, 0.1), settings.LookFor(768, 1.0));
+        Assert.Equal(new OverlayLook(20, 0.1), settings.Look);
     }
 
     [Fact]

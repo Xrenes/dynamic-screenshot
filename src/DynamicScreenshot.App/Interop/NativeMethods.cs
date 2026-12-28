@@ -217,9 +217,23 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool redraw);
 
+    [DllImport("user32.dll")]
+    public static extern int GetWindowRgn(IntPtr hWnd, IntPtr hRgn);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "SendNotifyMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SendNotifyMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>Tells running programs (without waiting for them) that a Windows setting changed.</summary>
+    public static void AnnounceSettingChange()
+    {
+        const int settingChange = 0x001A; // WM_SETTINGCHANGE
+        SendNotifyMessage(new IntPtr(0xFFFF), settingChange, IntPtr.Zero, IntPtr.Zero); // HWND_BROADCAST
+    }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -277,6 +291,9 @@ internal static class NativeMethods
 
     [DllImport("gdi32.dll")]
     public static extern int CombineRgn(IntPtr dest, IntPtr source1, IntPtr source2, int mode);
+
+    [DllImport("gdi32.dll")]
+    public static extern uint GetRegionData(IntPtr hRgn, uint count, byte[]? data);
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);

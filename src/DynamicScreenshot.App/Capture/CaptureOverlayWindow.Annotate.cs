@@ -61,8 +61,13 @@ internal partial class CaptureOverlayWindow : IEditorContext
         get => _selectedId;
         set
         {
+            bool changed = _selectedId != value;
             _selectedId = value;
             Surface.SelectedId = value;
+            if (changed && IsLoaded)
+            {
+                OnSelectedMarkChanged();
+            }
         }
     }
 
@@ -148,7 +153,13 @@ internal partial class CaptureOverlayWindow : IEditorContext
         {
             _options = options;
             OnOptionsChanged();
-        }, RefreshOptions);
+        }, RefreshOptions)
+        {
+            CustomColors = () => _coordinator.CustomColorList,
+            AddCustomColor = _coordinator.AddCustomColor,
+            ColorPicked = RecolorSelected,
+            SelectedColor = () => SelectedMark is { } mark ? AnnotationColors.ColorOf(mark) : null,
+        };
         _tools = new Dictionary<EditorTool, IEditorTool>
         {
             [EditorTool.Select] = new SelectTool(this),
@@ -429,7 +440,34 @@ internal partial class CaptureOverlayWindow : IEditorContext
 
         if (_colorSwatch is not null)
         {
-            _colorSwatch.Fill = AnnotationPainter.BrushFor(_options.ColorFor(lit?.Tool ?? EditorTool.Pen));
+            // With a mark picked (Select), the button shows that mark's color: picking another one recolors it.
+            var color = SelectedMark is { } mark && AnnotationColors.ColorOf(mark) is { } own ? own : _options.ColorFor(lit?.Tool ?? EditorTool.Pen);
+            _colorSwatch.Fill = AnnotationPainter.BrushFor(color);
+        }
+    }
+
+    /// <summary>The mark picked with Select, while the Select tool is in use.</summary>
+    private Annotation? SelectedMark => _tool?.Kind == EditorTool.Select && _selectedId is { } id ? Document.Find(id) : null;
+
+    /// <summary>A color picked in the panel while a mark is picked with Select: that mark takes the color (one undo step).</summary>
+    private void RecolorSelected(ArgbColor color)
+    {
+        if (SelectedMark is { } mark && AnnotationColors.WithColor(mark, color) is { } recolored && recolored != mark)
+        {
+            DynamicScreenshot.App.Services.Log.Info($"Recolored a {mark.GetType().Name.Replace("Annotation", string.Empty, StringComparison.Ordinal).ToLowerInvariant()} to {color}.");
+            Commit(Document.Replace(recolored));
+        }
+
+        SyncToolButtons();
+    }
+
+    /// <summary>Picking another mark with Select: the color button and an open color panel show its color.</summary>
+    private void OnSelectedMarkChanged()
+    {
+        SyncToolButtons();
+        if (OptionsCard.Visibility == Visibility.Visible && _tool?.Kind == EditorTool.Select)
+        {
+            OptionsHost.Child = _flyouts.BuildColor();
         }
     }
 

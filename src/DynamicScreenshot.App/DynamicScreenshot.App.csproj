@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -14,8 +14,8 @@
     <RootNamespace>DynamicScreenshot.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <Product>Dynamic Screenshot</Product>
-    <AssemblyTitle>Dynamic Screenshot</AssemblyTitle>
+    <Product>QShot</Product>
+    <AssemblyTitle>QShot</AssemblyTitle>
     <Version>1.1.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -30,6 +30,9 @@
 
   <ItemGroup>
     <Resource Include="Assets\AppIcon.ico" />
+    <Resource Include="Assets\LogoWhite.png" />
+    <Resource Include="Assets\TrayWhite.ico" />
+    <Resource Include="Assets\TrayRed.ico" />
   </ItemGroup>
 
   <ItemGroup>

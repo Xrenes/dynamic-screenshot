@@ -165,9 +165,12 @@ internal partial class CaptureOverlayWindow
         }
 
         Log.Info($"Nothing captured yet; the scrolling capture now goes {direction}.");
+        var firstView = ViewFrameOriented();
+        var (spot, stamp) = (_startSpot, _armedStamp);
         StopEngineQuietly();
         _mode = OverlayMode.Selected; // the paused tool stays paused: the capture goes on, only the other way
-        StartLive(direction);
+        StartLive(direction, firstView);
+        KeepStampsOnNewAxis(spot, stamp);
         return true;
     }
 
@@ -187,7 +190,7 @@ internal partial class CaptureOverlayWindow
     {
         bool scanning = _mode == OverlayMode.Live && !_livePaused;
         ScanButton.IsChecked = scanning;
-        ScanButton.IsEnabled = _mode != OverlayMode.Finishing;
+        ScanButton.IsEnabled = _mode != OverlayMode.Finishing && !SpansDisplays; // a scrolling capture stays on one display
         ScanIcon.Data = (System.Windows.Media.Geometry)FindResource(scanning ? "Icon.Unlock" : "Icon.Lock");
         ScanText.Text = scanning ? "Unlocked" : "Locked";
         ScanButton.ToolTip = scanning

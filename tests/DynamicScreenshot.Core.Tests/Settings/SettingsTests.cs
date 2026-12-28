@@ -7,6 +7,19 @@ namespace DynamicScreenshot.Core.Tests.Settings;
 public sealed class HotkeyGestureTests
 {
     [Fact]
+    public void PrintScreen_IsTheMainShortcut_FromTheStart_UnlessTurnedOff()
+    {
+        var settings = new AppSettings();
+        Assert.True(settings.IsDefaultScreenshotApp);
+        Assert.True(settings.LaunchAtStartup);
+        Assert.Equal("PrintScreen", settings.MainShortcut.ToString());
+        Assert.True(settings.MainShortcut.IsValid);
+
+        var off = (settings with { IsDefaultScreenshotApp = false }).Normalize();
+        Assert.Equal(HotkeyGesture.Default, off.MainShortcut);
+    }
+
+    [Fact]
     public void Default_IsAltS()
     {
         Assert.Equal("Alt + S", HotkeyGesture.Default.ToString());
@@ -19,6 +32,12 @@ public sealed class HotkeyGestureTests
     [InlineData("Win+Alt+5", HotkeyModifiers.Windows | HotkeyModifiers.Alt, 0x35)]
     [InlineData("PrtSc", HotkeyModifiers.None, 0x2C)]
     [InlineData("F9", HotkeyModifiers.None, 0x78)]
+    [InlineData("S", HotkeyModifiers.None, 0x53)]
+    [InlineData("Space", HotkeyModifiers.None, 0x20)]
+    [InlineData("Shift + Tab", HotkeyModifiers.Shift, 0x09)]
+    [InlineData("Ctrl + ;", HotkeyModifiers.Control, 0xBA)]
+    [InlineData("Win + NumPlus", HotkeyModifiers.Windows, 0x6B)]
+    [InlineData("Alt + Esc", HotkeyModifiers.Alt, 0x1B)]
     public void TryParse_AcceptsValidGestures(string text, HotkeyModifiers modifiers, int key)
     {
         Assert.True(HotkeyGesture.TryParse(text, out var gesture));
@@ -29,13 +48,48 @@ public sealed class HotkeyGestureTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("Alt")]
-    [InlineData("S")]
+    [InlineData("Esc")]
     [InlineData("Alt+Alt+S")]
     [InlineData("Alt+S+D")]
     [InlineData("Alt+Banana")]
     public void TryParse_RejectsInvalidGestures(string? text)
     {
         Assert.False(HotkeyGesture.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void EveryKeyRoundTrips_AloneAndCombined()
+    {
+        int keys = 0;
+        for (int code = 0; code <= 0xFF; code++)
+        {
+            foreach (var modifiers in new[] { HotkeyModifiers.None, HotkeyModifiers.Control | HotkeyModifiers.Shift })
+            {
+                var gesture = new HotkeyGesture(modifiers, code);
+                if (gesture.IsValid)
+                {
+                    keys++;
+                    Assert.True(HotkeyGesture.TryParse(gesture.ToString(), out var parsed), gesture.ToString());
+                    Assert.Equal(gesture, parsed);
+                }
+            }
+        }
+
+        Assert.True(keys > 400);
+    }
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("Shift + A", true)]
+    [InlineData("Ctrl + C", true)]
+    [InlineData("PrintScreen", false)]
+    [InlineData("F9", false)]
+    [InlineData("Alt + S", false)]
+    [InlineData("Ctrl + Shift + C", false)]
+    public void ReplacesUsualKey_IsTrueForKeysNeededElsewhere(string text, bool expected)
+    {
+        Assert.True(HotkeyGesture.TryParse(text, out var gesture));
+        Assert.Equal(expected, gesture.ReplacesUsualKey);
     }
 
     [Fact]
@@ -57,6 +111,8 @@ public sealed class SettingsSerializerTests
         var settings = new AppSettings
         {
             Hotkey = new HotkeyGesture(HotkeyModifiers.Control | HotkeyModifiers.Shift, 0x41),
+            IsDefaultScreenshotApp = true,
+            DefaultAppAsked = true,
             BlurStrength = 12,
             DimOpacity = 0.5,
             SaveFolder = @"D:\Shots",
@@ -71,9 +127,9 @@ public sealed class SettingsSerializerTests
             CopyToClipboardOnCapture = true,
             ShowWelcome = false,
             TrayClick = TrayClickAction.Capture,
-            ShowEditorInTaskbar = true,
             HiddenTools = EditorToolSet.Of(EditorTool.Crop, EditorTool.Spotlight),
             AnnotationColor = ArgbColor.FromRgb(10, 132, 255),
+            CustomColors = "#1E90FF,#FFAA00",
             TextFont = "Georgia",
             TextSize = 36,
             TextStyle = TextStyle.Outline,
@@ -102,7 +158,6 @@ public sealed class SettingsSerializerTests
         Assert.True(SettingsSerializer.TryDeserialize(json, out var settings));
         Assert.Equal(4, settings.BlurStrength);
         Assert.Equal(TrayClickAction.OpenSettings, settings.TrayClick);
-        Assert.False(settings.ShowEditorInTaskbar);
         Assert.True(settings.HiddenTools.IsEmpty);
         Assert.Equal(AppSettings.DefaultAnnotationColor, settings.AnnotationColor);
         Assert.Equal(TextAnnotation.DefaultFont, settings.TextFont);
