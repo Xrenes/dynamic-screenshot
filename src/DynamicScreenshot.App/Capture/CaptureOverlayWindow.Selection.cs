@@ -139,13 +139,13 @@ internal partial class CaptureOverlayWindow
         };
 
         // Clicks, right-clicks and wheel turns on the bars belong to the bars, never to the area behind them.
-        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, Hud })
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, Hud, LogoPanel })
         {
             bar.MouseLeftButtonDown += (_, e) => e.Handled = true;
             bar.MouseRightButtonUp += (_, e) => e.Handled = true;
         }
 
-        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, DirectionPanel, OutputCard })
+        foreach (var bar in new FrameworkElement[] { ToolPanel, ActionPanel, OptionsCard, DirectionPanel, OutputCard, LogoPanel })
         {
             bar.MouseWheel += (_, e) => e.Handled = true;
         }

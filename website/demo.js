@@ -158,6 +158,8 @@
     hud: make("div", "q q-bar q-hud"),
     preview: make("div", "q q-card q-preview", "<span>LIVE PREVIEW</span><canvas></canvas>"),
     note: make("div", "q q-note"),
+    // The makers' logos, as in QShot: QRARG, then DAZDREAM, each naming itself when pointed at.
+    logos: make("div", "q q-logos", '<span class="q-logo" title="QRARG: Quantum Robotics &amp; Automation Research Group"><img src="assets/brand/qrarg-tile.png" alt="QRARG"></span><span class="q-logo" title="DAZDREAM Technologies"><img src="assets/brand/dazdream-tile.png" alt="DAZDREAM Technologies"></span>'),
   };
   Object.values(ui).forEach((part) => {
     part.hidden = true;
@@ -667,11 +669,15 @@
       const y = bars.ay > a.b ? bars.ay - gap - vh : bars.ay + bars.ah + gap;
       place(ui.save, clamp(bars.ax + bars.aw - vw, 4, sw - vw - 4), clamp(y, 4, sh - vh - 4));
     }
+    let hudRect = null;
+    let previewRect = null;
     if (show(ui.hud, live)) {
       const hw = ui.hud.offsetWidth;
       const hh = ui.hud.offsetHeight;
       const y = a.y - gap - hh >= 4 ? a.y - gap - hh : a.y + gap;
-      place(ui.hud, clamp(a.x + a.w / 2 - hw / 2, 4, sw - hw - 4), y);
+      const x = clamp(a.x + a.w / 2 - hw / 2, 4, sw - hw - 4);
+      place(ui.hud, x, y);
+      hudRect = { x, y, w: hw, h: hh };
     }
     if (show(ui.preview, live)) {
       const u = UI * scale;
@@ -681,8 +687,36 @@
       ui.preview.style.height = `${ph}px`;
       let px = a.x - gap - pw;
       if (px < 4) px = a.r + gap + pw <= sw - 4 ? a.r + gap : a.x + gap;
-      place(ui.preview, px, clamp(a.y, 4, sh - ph - 4));
+      const py = clamp(a.y, 4, sh - ph - 4);
+      place(ui.preview, px, py);
+      previewRect = { x: px, y: py, w: pw, h: ph };
     }
+
+    // The makers' logos go where QShot puts them: in the corner the bars leave empty, centred under the tool bar and
+    // level with the action bar; while scrolling, beside the capture bar. Never over the area, a bar or the edge.
+    let spot = null;
+    if (a && !dragging && (bars || hudRect)) {
+      ui.logos.hidden = false;
+      const lw = ui.logos.offsetWidth;
+      const lh = ui.logos.offsetHeight;
+      const taken = [{ x: a.x, y: a.y, w: a.w, h: a.h }];
+      const tries = [];
+      if (bars && !live) {
+        taken.push({ x: bars.tx, y: bars.ty, w: bars.tw, h: bars.th }, { x: bars.ax, y: bars.ay, w: bars.aw, h: bars.ah });
+        const cx = bars.tx + (bars.tw - lw) / 2;
+        const level = bars.ay + (bars.ah - lh) / 2;
+        tries.push([cx, Math.max(bars.ty + bars.th + gap, level)], [cx, bars.ty + bars.th + gap], [bars.ax + bars.aw + gap, level], [bars.ax - gap - lw, level], [cx, bars.ty - gap - lh]);
+      } else if (hudRect) {
+        taken.push(hudRect);
+        if (previewRect) taken.push(previewRect);
+        const level = hudRect.y + (hudRect.h - lh) / 2;
+        tries.push([hudRect.x + hudRect.w + gap, level], [hudRect.x - gap - lw, level]);
+      }
+      const clear = ([x, y]) => x >= 4 && y >= 4 && x + lw <= sw - 4 && y + lh <= sh - 4
+        && !taken.some((t) => x < t.x + t.w && x + lw > t.x && y < t.y + t.h && y + lh > t.y);
+      spot = tries.find(clear) || null;
+    }
+    if (show(ui.logos, !!spot)) place(ui.logos, spot[0], spot[1]);
   }
 
   // ---- The options card: colors (plus any color), stickers, size ----

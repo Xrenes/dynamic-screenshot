@@ -19,7 +19,7 @@ internal readonly record struct DownloadProgress(long Received, long Total)
 /// </summary>
 internal static class Updater
 {
-    public const string Repository = "Xrenes/dynamic-screenshot";
+    public const string Repository = "Xrenes/qshot";
     public static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
     private static readonly Uri LatestRelease = new($"https://api.github.com/repos/{Repository}/releases/latest");
     private static readonly string DownloadPrefix = $"https://github.com/{Repository}/releases/download/";

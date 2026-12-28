@@ -3,7 +3,7 @@
 #   PowerShell:        irm https://<this site>/install.ps1 | iex
 #
 # What it does, and nothing else:
-#   1. asks GitHub for the newest QShot release (github.com/Xrenes/dynamic-screenshot),
+#   1. asks GitHub for the newest QShot release (github.com/Xrenes/qshot),
 #   2. downloads its installer (.msi) to your temp folder, with a live progress bar,
 #   3. checks the file's SHA-256 fingerprint against the one GitHub publishes for it, and stops if they differ,
 #   4. installs it for your Windows user only (no admin rights), which also starts QShot in the notification area,
@@ -17,7 +17,7 @@
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials } catch { }
 
-    $repo = 'Xrenes/dynamic-screenshot'
+    $repo = 'Xrenes/qshot'
     $fromRunBox = [Environment]::CommandLine -match 'install\.ps1'   # started as powershell -c "...": its window closes at the end
     $live = $Host.Name -in 'ConsoleHost', 'Visual Studio Code Host'    # this window can redraw a line in place
     $drawn = @{ Columns = 0 }   # how wide the download line was last time
@@ -161,7 +161,7 @@
     }
     catch {
         Fail $_.Exception.Message
-        Write-Host '  You can also download the installer from https://github.com/Xrenes/dynamic-screenshot/releases' -ForegroundColor DarkGray
+        Write-Host '  You can also download the installer from https://github.com/Xrenes/qshot/releases' -ForegroundColor DarkGray
     }
     finally {
         if ($file -and (Test-Path -LiteralPath $file)) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }

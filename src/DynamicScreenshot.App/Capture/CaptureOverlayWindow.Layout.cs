@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using DynamicScreenshot.App.Interop;
@@ -31,6 +31,7 @@ internal partial class CaptureOverlayWindow
     private Size _actionBarSize;
     private Rect _directionBarRect;
     private Rect _toolBarRect;
+    private Rect _actionBarRect;
 
     private readonly List<Border> _handles = [];
 
@@ -154,6 +155,8 @@ internal partial class CaptureOverlayWindow
         {
             LayoutPreview(onThisDisplay, bounds);
         }
+
+        LayoutLogos(onThisDisplay, bounds);
 
         if (live)
         {
@@ -284,6 +287,7 @@ internal partial class CaptureOverlayWindow
         PlaceAt(DirectionPanel, _directionBarRect.X, _directionBarRect.Y);
         PlaceAt(ToolPanel, _toolBarRect.X, _toolBarRect.Y);
         PlaceAt(ActionPanel, placement.Actions.X, placement.Actions.Y);
+        _actionBarRect = new Rect(placement.Actions.X, placement.Actions.Y, actionSize.Width, actionSize.Height);
         if (OptionsCard.Visibility == Visibility.Visible)
         {
             LayoutOptionsCard(_toolBarRect, bounds);
@@ -325,6 +329,75 @@ internal partial class CaptureOverlayWindow
         }
 
         PlaceAt(OutputCard, x, y);
+    }
+
+    /// <summary>
+    /// The makers' logos (QRARG, then DAZDREAM) go in the corner the two bars leave empty: centred under the tool bar,
+    /// level with the action bar. While scrolling, when only the direction bar is left, they sit under it. If that
+    /// spot is taken (an area at a screen edge), the first free one of the others wins. A spot is free when it touches
+    /// neither the area, a bar, the capture bar, the live preview nor the screen edge, so the logos never cover
+    /// anything and always sit against the bars. They come and go with the bars.
+    /// </summary>
+    private void LayoutLogos(Rect area, Rect bounds)
+    {
+        bool tools = ToolPanel.Visibility == Visibility.Visible;
+        bool actions = ActionPanel.Visibility == Visibility.Visible;
+        bool directions = DirectionPanel.Visibility == Visibility.Visible;
+        Rect? chosen = null;
+        if (tools || directions)
+        {
+            LogoPanel.Measure(Unbounded);
+            var size = LogoPanel.DesiredSize;
+            var anchor = tools ? _toolBarRect : _directionBarRect;
+            double top = directions ? Math.Min(_directionBarRect.Y, anchor.Y) : anchor.Y;
+            double centredX = anchor.X + ((anchor.Width - size.Width) / 2);
+            var spots = new List<Point>();
+            if (actions)
+            {
+                double level = _actionBarRect.Y + ((_actionBarRect.Height - size.Height) / 2);
+                spots.Add(new Point(centredX, Math.Max(anchor.Bottom + BarGap, level)));
+                spots.Add(new Point(centredX, anchor.Bottom + BarGap));
+                spots.Add(new Point(_actionBarRect.Right + BarGap, level));
+                spots.Add(new Point(_actionBarRect.X - BarGap - size.Width, level));
+            }
+            else
+            {
+                spots.Add(new Point(centredX, anchor.Bottom + BarGap));
+                spots.Add(new Point(anchor.Right + BarGap, anchor.Y));
+                spots.Add(new Point(anchor.X - BarGap - size.Width, anchor.Y));
+            }
+
+            spots.Add(new Point(centredX, top - BarGap - size.Height));
+            var taken = new List<Rect> { area };
+            if (tools) taken.Add(_toolBarRect);
+            if (actions) taken.Add(_actionBarRect);
+            if (directions) taken.Add(_directionBarRect);
+            if (Hud.Visibility == Visibility.Visible) taken.Add(PlacedRect(Hud, Hud.DesiredSize));
+            if (PreviewCard.Visibility == Visibility.Visible) taken.Add(PlacedRect(PreviewCard, new Size(PreviewCard.Width, PreviewCard.Height)));
+            var inside = new Rect(EdgeMargin, EdgeMargin, Math.Max(0, bounds.Width - (2 * EdgeMargin)), Math.Max(0, bounds.Height - (2 * EdgeMargin)));
+            foreach (var spot in spots)
+            {
+                var rect = new Rect(new Point(Math.Round(spot.X), Math.Round(spot.Y)), size);
+                if (inside.Contains(rect) && !taken.Any(other => other.IntersectsWith(rect)))
+                {
+                    chosen = rect;
+                    break;
+                }
+            }
+        }
+
+        LogoPanel.Visibility = chosen is null ? Visibility.Collapsed : Visibility.Visible;
+        if (chosen is Rect place)
+        {
+            PlaceAt(LogoPanel, place.X, place.Y);
+        }
+    }
+
+    private static Rect PlacedRect(UIElement element, Size size)
+    {
+        double x = Canvas.GetLeft(element);
+        double y = Canvas.GetTop(element);
+        return double.IsNaN(x) || double.IsNaN(y) ? Rect.Empty : new Rect(x, y, size.Width, size.Height);
     }
 
     /// <summary>A bar's size; while it is hidden, the size it had when last shown (so the layout doesn't shift).</summary>

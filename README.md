@@ -12,12 +12,12 @@ capture.
 ## Download
 
 <p align="center">
-  <a href="https://github.com/Xrenes/dynamic-screenshot/releases/latest/download/DynamicScreenshot-1.0.0-portable.exe"><img src="https://img.shields.io/badge/Download-Click%20and%20run%20(.exe)-2ea44f?style=for-the-badge&logo=windows" alt="Download the portable exe"></a>
+  <a href="https://github.com/Xrenes/qshot/releases/latest"><img src="https://img.shields.io/badge/Download-Click%20and%20run%20(.exe)-2ea44f?style=for-the-badge&logo=windows" alt="Download the portable exe"></a>
   &nbsp;
-  <a href="https://github.com/Xrenes/dynamic-screenshot/releases/latest/download/DynamicScreenshot-1.0.0-setup.msi"><img src="https://img.shields.io/badge/Download-Windows%20installer%20(.msi)-0078D4?style=for-the-badge&logo=windows" alt="Download the installer"></a>
+  <a href="https://github.com/Xrenes/qshot/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20installer%20(.msi)-0078D4?style=for-the-badge&logo=windows" alt="Download the installer"></a>
 </p>
 
-Two ways to get it, both on the [Releases](https://github.com/Xrenes/dynamic-screenshot/releases/latest) page
+Two ways to get it, both on the [Releases](https://github.com/Xrenes/qshot/releases/latest) page
 (Windows 10 2004 or later, 64-bit). The files aren't code-signed, so SmartScreen may warn: **More info › Run anyway**.
 
 - **Click and run**: `DynamicScreenshot-<version>-portable.exe`. One file, nothing to install. Double-click it and
