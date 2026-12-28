@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Builds the two downloads into dist\:
-    DynamicScreenshot-<version>-portable.exe  click and run: one self-contained file, nothing to install
-    DynamicScreenshot-<version>-setup.msi     Windows installer: per user, Start menu shortcut, uninstall from Settings
+    QShot-<version>-portable.exe  click and run: one self-contained file, nothing to install
+    QShot-<version>-setup.msi     Windows installer: per user, Start menu shortcut, uninstall from Settings
 .NOTES
   Needs the .NET SDK and the WiX tool (dotnet tool install --global wix --version 5.0.2).
 #>
@@ -20,11 +20,11 @@ dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish 
   -p:DebugType=none -p:Version=$Version
 if ($LASTEXITCODE) { throw 'dotnet publish failed' }
 
-Copy-Item (Join-Path $publish 'DynamicScreenshot.exe') (Join-Path $dist "DynamicScreenshot-$Version-portable.exe")
+Copy-Item (Join-Path $publish 'DynamicScreenshot.exe') (Join-Path $dist "QShot-$Version-portable.exe")
 
 wix build (Join-Path $root 'installer\Package.wxs') -arch x64 `
   -d "Version=$Version" -d "PublishDir=$publish" -d "AppIcon=$(Join-Path $root 'src\DynamicScreenshot.App\Assets\AppIcon.ico')" `
-  -o (Join-Path $dist "DynamicScreenshot-$Version-setup.msi")
+  -o (Join-Path $dist "QShot-$Version-setup.msi")
 if ($LASTEXITCODE) { throw 'wix build failed' }
 
-Get-ChildItem $dist -File -Filter 'DynamicScreenshot-*' | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
+Get-ChildItem $dist -File -Filter 'QShot-*' | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

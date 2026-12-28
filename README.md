@@ -20,9 +20,9 @@ capture.
 Two ways to get it, both on the [Releases](https://github.com/Xrenes/qshot/releases/latest) page
 (Windows 10 2004 or later, 64-bit). The files aren't code-signed, so SmartScreen may warn: **More info › Run anyway**.
 
-- **Click and run**: `DynamicScreenshot-<version>-portable.exe`. One file, nothing to install. Double-click it and
+- **Click and run**: `QShot-<version>-portable.exe`. One file, nothing to install. Double-click it and
   it sits in the tray; press Print Screen (if you make it your default) or Alt + S.
-- **Windows installer**: `DynamicScreenshot-<version>-setup.msi`. Installs for your user only (no admin needed),
+- **Windows installer**: `QShot-<version>-setup.msi`. Installs for your user only (no admin needed),
   adds a Start menu shortcut, and uninstalls from Settings › Apps.
 
 To build both yourself: `.\tools\package.ps1 -Version 1.0.0` (needs the .NET SDK and
@@ -157,8 +157,8 @@ The app targets the Windows 10 (2004) SDK for text recognition; that adds the Wi
 ### Publishing an update
 
 1. Raise `<Version>` in `src/DynamicScreenshot.App/DynamicScreenshot.App.csproj`.
-2. `.	ools\package.ps1 -Version 1.2.0` builds `dist\DynamicScreenshot-1.2.0-setup.msi` and the portable exe.
-3. `gh release create v1.2.0 dist/DynamicScreenshot-1.2.0-setup.msi dist/DynamicScreenshot-1.2.0-portable.exe --notes-file notes.md`
+2. `.	ools\package.ps1 -Version 1.2.0` builds `dist\QShot-1.2.0-setup.msi` and the portable exe.
+3. `gh release create v1.2.0 dist/QShot-1.2.0-setup.msi dist/QShot-1.2.0-portable.exe --notes-file notes.md`
 
 Running copies offer it within a day. Use `## New`, `## Improved`, `## Fixed` and `## Known issues` headings in the
 notes: the app shows each as its own colored section (download tables and install steps stay on the web page).
