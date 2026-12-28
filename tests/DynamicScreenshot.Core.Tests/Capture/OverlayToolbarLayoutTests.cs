@@ -79,6 +79,7 @@ public sealed class OverlayToolbarLayoutTests
     [InlineData(1500, 300, 420, 300)]
     [InlineData(0, 0, 1920, 120)]
     [InlineData(1870, 0, 50, 1080)]
+    [InlineData(50, 50, 200, 150)] // the action bar reaches past the area's right edge, and there's no room above it
     public void BarsStayOnScreen_AndNeverCoverEachOther(double x, double y, double width, double height)
     {
         var placement = Place(new RectD(x, y, width, height));

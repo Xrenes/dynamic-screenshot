@@ -59,6 +59,16 @@ internal static partial class UiFlowTests
             check.Expect(
                 overlay.DirectionPanel.IsVisible && directions.Y <= tools.Y + 1 && Math.Abs(directions.X - tools.X) < 40,
                 $"the ↑ ↓ ← → keys sit right above the tool bar (keys end at {directions.X:0},{directions.Y:0}; tools start at {tools.X:0},{tools.Y:0})");
+            var logos = ScreenRect(overlay.LogoPanel);
+            var toolBar = ScreenRect(overlay.ToolPanel);
+            var actionBar = ScreenRect(overlay.ActionPanel);
+            var picked = overlay.SelectedArea;
+            var areaOnScreen = new Rect(screen.X + picked.X, screen.Y + picked.Y, picked.Width, picked.Height);
+            check.Expect(
+                overlay.LogoPanel.IsVisible && logos.Width > 50 && logos.Height > 20
+                && Math.Abs(MidX(logos) - MidX(toolBar)) <= 2 && Math.Abs(MidY(logos) - MidY(actionBar)) <= 2
+                && !logos.IntersectsWith(toolBar) && !logos.IntersectsWith(actionBar) && !logos.IntersectsWith(areaOnScreen),
+                $"the QRARG and DAZDREAM logos show at once in the corner: centred under the tool bar, level with the action bar, covering nothing (logos {logos}; tools {toolBar}; actions {actionBar}; area {areaOnScreen})");
             check.Expect(!overlay.IsScanLit, "no direction is lit before a capture");
             check.Expect(!overlay.PreviewCard.IsVisible && !overlay.Hud.IsVisible, "no scrolling preview before scrolling starts");
             check.Expect(overlay.SizeText.Text == "400 × 300", $"size label shows 400 × 300 (shows '{overlay.SizeText.Text}')");
@@ -141,6 +151,16 @@ internal static partial class UiFlowTests
                 check.Expect(await WaitUntil(() => !coordinator.IsActive, TimeSpan.FromSeconds(2)) && result is null, "Esc makes everything disappear at once when no tool is picked");
             }
 
+            if (await OpenAndSelectAsync(coordinator, screen, check) is { } letGo && letGo.IsVisible && coordinator.IsActive)
+            {
+                await InputDriver.RightClickAsync(new Point(screen.X + 500, screen.Y + 350)); // on the overlay, inside the area
+                check.Expect(
+                    letGo.SelectedArea.IsEmpty && !letGo.ToolPanel.IsVisible && !letGo.LogoPanel.IsVisible && coordinator.IsActive,
+                    $"right-clicking the area lets go of it, and the logos go with the bars (logos {(letGo.LogoPanel.IsVisible ? "still showing" : "hidden")})");
+                await InputDriver.KeysAsync(InputDriver.Escape);
+                await WaitUntil(() => !coordinator.IsActive, TimeSpan.FromSeconds(2));
+            }
+
             if (await OpenAndSelectAsync(coordinator, screen, check) is not null)
             {
                 await InputDriver.KeysAsync((byte)'R');
@@ -167,6 +187,14 @@ internal static partial class UiFlowTests
             await InputDriver.DragAsync(new Point(screen.X + 40, screen.Y + 30), new Point(screen.Right - 40, screen.Bottom - 30));
             if (Overlays().FirstOrDefault(o => o.Monitor.IsPrimary) is { } big)
             {
+                // No room around an area this big: the bars go inside it, and so do the logos, next to the action bar.
+                var bigLogos = ScreenRect(big.LogoPanel);
+                var bigActions = ScreenRect(big.ActionPanel);
+                var display = new Rect(screen.X, screen.Y, screen.Width, screen.Height);
+                check.Expect(
+                    big.LogoPanel.IsVisible && display.Contains(bigLogos) && Math.Abs(MidY(bigLogos) - MidY(bigActions)) <= 2
+                    && new[] { bigActions, ScreenRect(big.ToolPanel), ScreenRect(big.DirectionPanel) }.All(bar => !bar.IntersectsWith(bigLogos)),
+                    $"for an area as big as the screen, the logos still show, level with the action bar and covering no bar (logos {bigLogos}; actions {bigActions}; tools {ScreenRect(big.ToolPanel)})");
                 await InputDriver.ClickAsync(Center(big.SaveButton));
                 var pdf = Descendants<RadioButton>(big.OutputCard).FirstOrDefault(r => r.Content as string == "PDF");
                 if (pdf is not null)
@@ -471,6 +499,10 @@ internal static partial class UiFlowTests
 
     private static Rect ScreenRect(FrameworkElement element) =>
         new(element.PointToScreen(new Point(0, 0)), element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight)));
+
+    private static double MidX(Rect rect) => rect.X + (rect.Width / 2);
+
+    private static double MidY(Rect rect) => rect.Y + (rect.Height / 2);
 
     /// <summary>Opens the overlay and drags out a 400 × 300 area on the test backdrop.</summary>
     private static async Task<CaptureOverlayWindow?> OpenAndSelectAsync(CaptureCoordinator coordinator, PixelRect screen, Checklist check)

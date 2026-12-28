@@ -32,6 +32,9 @@ internal partial class CaptureOverlayWindow
     private Rect _directionBarRect;
     private Rect _toolBarRect;
     private Rect _actionBarRect;
+    private Rect _hudRect = Rect.Empty;
+    private Rect _previewRect = Rect.Empty;
+    private Rect _logoRect = Rect.Empty;
 
     private readonly List<Border> _handles = [];
 
@@ -92,6 +95,7 @@ internal partial class CaptureOverlayWindow
         ToolPanel.Visibility = Show(bars || liveTools);
         ActionPanel.Visibility = Show(bars); // stopped mid-capture, save and copy take the whole long screenshot
         DirectionPanel.Visibility = Show(directions);
+        LogoPanel.Visibility = Show(directions); // the logos come and go with the bars (placed, or hidden, below)
         if (!bars)
         {
             CloseOptions();
@@ -169,6 +173,11 @@ internal partial class CaptureOverlayWindow
             if (liveTools)
             {
                 KeepInsideChrome(_toolBarRect, area);
+            }
+
+            foreach (var tile in LogoTiles())
+            {
+                KeepInsideChrome(tile, area); // each tile on its own, so the gap between them stays open
             }
 
             ApplyLiveRegionIfChanged();
@@ -333,72 +342,66 @@ internal partial class CaptureOverlayWindow
 
     /// <summary>
     /// The makers' logos (QRARG, then DAZDREAM) go in the corner the two bars leave empty: centred under the tool bar,
-    /// level with the action bar. While scrolling, when only the direction bar is left, they sit under it. If that
-    /// spot is taken (an area at a screen edge), the first free one of the others wins. A spot is free when it touches
-    /// neither the area, a bar, the capture bar, the live preview nor the screen edge, so the logos never cover
-    /// anything and always sit against the bars. They come and go with the bars.
+    /// level with the action bar; while scrolling, under the direction keys, where the tool bar was. Where that spot is
+    /// taken (an area at a screen edge or corner, the whole screen), the next free spot against the bars wins; see
+    /// <see cref="OverlayLogoLayout"/>. They come and go with the bars.
     /// </summary>
     private void LayoutLogos(Rect area, Rect bounds)
     {
+        _logoRect = Rect.Empty;
         bool tools = ToolPanel.Visibility == Visibility.Visible;
-        bool actions = ActionPanel.Visibility == Visibility.Visible;
         bool directions = DirectionPanel.Visibility == Visibility.Visible;
-        Rect? chosen = null;
-        if (tools || directions)
+        if (!tools && !directions)
         {
-            LogoPanel.Measure(Unbounded);
-            var size = LogoPanel.DesiredSize;
-            var anchor = tools ? _toolBarRect : _directionBarRect;
-            double top = directions ? Math.Min(_directionBarRect.Y, anchor.Y) : anchor.Y;
-            double centredX = anchor.X + ((anchor.Width - size.Width) / 2);
-            var spots = new List<Point>();
-            if (actions)
-            {
-                double level = _actionBarRect.Y + ((_actionBarRect.Height - size.Height) / 2);
-                spots.Add(new Point(centredX, Math.Max(anchor.Bottom + BarGap, level)));
-                spots.Add(new Point(centredX, anchor.Bottom + BarGap));
-                spots.Add(new Point(_actionBarRect.Right + BarGap, level));
-                spots.Add(new Point(_actionBarRect.X - BarGap - size.Width, level));
-            }
-            else
-            {
-                spots.Add(new Point(centredX, anchor.Bottom + BarGap));
-                spots.Add(new Point(anchor.Right + BarGap, anchor.Y));
-                spots.Add(new Point(anchor.X - BarGap - size.Width, anchor.Y));
-            }
-
-            spots.Add(new Point(centredX, top - BarGap - size.Height));
-            var taken = new List<Rect> { area };
-            if (tools) taken.Add(_toolBarRect);
-            if (actions) taken.Add(_actionBarRect);
-            if (directions) taken.Add(_directionBarRect);
-            if (Hud.Visibility == Visibility.Visible) taken.Add(PlacedRect(Hud, Hud.DesiredSize));
-            if (PreviewCard.Visibility == Visibility.Visible) taken.Add(PlacedRect(PreviewCard, new Size(PreviewCard.Width, PreviewCard.Height)));
-            var inside = new Rect(EdgeMargin, EdgeMargin, Math.Max(0, bounds.Width - (2 * EdgeMargin)), Math.Max(0, bounds.Height - (2 * EdgeMargin)));
-            foreach (var spot in spots)
-            {
-                var rect = new Rect(new Point(Math.Round(spot.X), Math.Round(spot.Y)), size);
-                if (inside.Contains(rect) && !taken.Any(other => other.IntersectsWith(rect)))
-                {
-                    chosen = rect;
-                    break;
-                }
-            }
+            LogoPanel.Visibility = Visibility.Collapsed;
+            return;
         }
 
-        LogoPanel.Visibility = chosen is null ? Visibility.Collapsed : Visibility.Visible;
-        if (chosen is Rect place)
+        LogoPanel.Visibility = Visibility.Visible; // measured while collapsed, it would come out 0 × 0
+        LogoPanel.Measure(Unbounded);
+        var size = LogoPanel.DesiredSize;
+        var request = new LogoPlacementRequest(
+            ToRectD(area),
+            new BarSize(size.Width, size.Height),
+            ToRectD(bounds),
+            tools ? ToRectD(_toolBarRect) : null,
+            ActionPanel.Visibility == Visibility.Visible ? ToRectD(_actionBarRect) : null,
+            directions ? ToRectD(_directionBarRect) : null,
+            Hud.Visibility == Visibility.Visible && !_hudRect.IsEmpty ? ToRectD(_hudRect) : null,
+            PreviewCard.Visibility == Visibility.Visible && !_previewRect.IsEmpty ? ToRectD(_previewRect) : null);
+        if (OverlayLogoLayout.Place(request, BarGap, EdgeMargin) is not { } spot)
         {
-            PlaceAt(LogoPanel, place.X, place.Y);
+            LogoPanel.Visibility = Visibility.Collapsed; // a display too small for them
+            return;
         }
+
+        _logoRect = new Rect(spot.X, spot.Y, spot.Width, spot.Height);
+        PlaceAt(LogoPanel, spot.X, spot.Y);
     }
 
-    private static Rect PlacedRect(UIElement element, Size size)
+    /// <summary>Each logo tile on its own (the gap between them belongs to neither).</summary>
+    private IEnumerable<Rect> LogoTiles()
     {
-        double x = Canvas.GetLeft(element);
-        double y = Canvas.GetTop(element);
-        return double.IsNaN(x) || double.IsNaN(y) ? Rect.Empty : new Rect(x, y, size.Width, size.Height);
+        if (_logoRect.IsEmpty)
+        {
+            yield break;
+        }
+
+        double x = _logoRect.X;
+        foreach (var tile in LogoPanel.Children.OfType<FrameworkElement>())
+        {
+            var slot = tile.DesiredSize; // margin included
+            var margin = tile.Margin;
+            yield return new Rect(
+                x + margin.Left,
+                _logoRect.Y + margin.Top,
+                Math.Max(0, slot.Width - margin.Left - margin.Right),
+                Math.Max(0, slot.Height - margin.Top - margin.Bottom));
+            x += slot.Width;
+        }
     }
+
+    private static RectD ToRectD(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
     /// <summary>A bar's size; while it is hidden, the size it had when last shown (so the layout doesn't shift).</summary>
     private static Size MeasureBar(FrameworkElement bar, ref Size lastShown)
@@ -471,6 +474,7 @@ internal partial class CaptureOverlayWindow
             _insideChrome.Add(rect); // kept visible over the live page
         }
 
+        _hudRect = rect;
         PlaceAt(Hud, rect.X, rect.Y);
     }
 
@@ -503,6 +507,7 @@ internal partial class CaptureOverlayWindow
             _insideChrome.Add(rect);
         }
 
+        _previewRect = rect;
         PreviewCard.Width = rect.Width;
         PreviewCard.Height = rect.Height;
         PlaceAt(PreviewCard, rect.X, rect.Y);

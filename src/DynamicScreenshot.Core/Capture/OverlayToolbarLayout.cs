@@ -40,9 +40,19 @@ public static class OverlayToolbarLayout
             return bar;
         }
 
-        // Both bars ended up in the same corner: stack the tools on the far side of the actions.
-        double y = actions.Center.Y >= bar.Center.Y ? actions.Y - gap - size.Height : actions.Bottom + gap;
-        return Clamp(bar with { Y = y }, screen, margin);
+        // Both bars ended up in the same corner: stack the tools on the far side of the actions, or, when the screen
+        // edge leaves no room there (a small area near the top), on the near side.
+        double above = actions.Y - gap - size.Height;
+        double below = actions.Bottom + gap;
+        bool aboveFirst = actions.Center.Y >= bar.Center.Y;
+        var first = Clamp(bar with { Y = aboveFirst ? above : below }, screen, margin);
+        if (!first.IntersectsWith(actions))
+        {
+            return first;
+        }
+
+        var second = Clamp(bar with { Y = aboveFirst ? below : above }, screen, margin);
+        return second.IntersectsWith(actions) ? first : second;
     }
 
     private static RectD Clamp(RectD bar, RectD screen, double margin)

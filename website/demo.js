@@ -693,28 +693,39 @@
     }
 
     // The makers' logos go where QShot puts them: in the corner the bars leave empty, centred under the tool bar and
-    // level with the action bar; while scrolling, beside the capture bar. Never over the area, a bar or the edge.
+    // level with the action bar; while scrolling, beside the capture bar. Where that is taken (an area at an edge, or
+    // filling the screen), the next spot against the bars wins: one past the edge moves back in, none touches a bar,
+    // and only when no spot outside is left do they go over the area, as the bars do.
     let spot = null;
     if (a && !dragging && (bars || hudRect)) {
-      ui.logos.hidden = false;
+      ui.logos.hidden = false; // measured while hidden, it would come out 0 × 0
       const lw = ui.logos.offsetWidth;
       const lh = ui.logos.offsetHeight;
-      const taken = [{ x: a.x, y: a.y, w: a.w, h: a.h }];
+      const taken = [];
       const tries = [];
       if (bars && !live) {
-        taken.push({ x: bars.tx, y: bars.ty, w: bars.tw, h: bars.th }, { x: bars.ax, y: bars.ay, w: bars.aw, h: bars.ah });
-        const cx = bars.tx + (bars.tw - lw) / 2;
-        const level = bars.ay + (bars.ah - lh) / 2;
-        tries.push([cx, Math.max(bars.ty + bars.th + gap, level)], [cx, bars.ty + bars.th + gap], [bars.ax + bars.aw + gap, level], [bars.ax - gap - lw, level], [cx, bars.ty - gap - lh]);
+        const t = { x: bars.tx, y: bars.ty, w: bars.tw, h: bars.th };
+        const k = { x: bars.ax, y: bars.ay, w: bars.aw, h: bars.ah };
+        taken.push(t, k);
+        const cx = t.x + (t.w - lw) / 2;
+        const level = k.y + (k.h - lh) / 2;
+        const corner = Math.max(t.y + t.h + gap, level);
+        tries.push(
+          [cx, corner], [Math.max(cx, k.x + k.w + gap), corner], [cx, t.y + t.h + gap], // the corner, under the tools
+          [k.x + k.w + gap, level], [k.x - gap - lw, level], // beside the action bar
+          [t.x + t.w + gap, t.y + t.h - lh], [t.x - gap - lw, t.y + t.h - lh], // beside the tool bar's foot
+          [cx, t.y - gap - lh]); // above the tools
       } else if (hudRect) {
         taken.push(hudRect);
         if (previewRect) taken.push(previewRect);
         const level = hudRect.y + (hudRect.h - lh) / 2;
-        tries.push([hudRect.x + hudRect.w + gap, level], [hudRect.x - gap - lw, level]);
+        tries.push([hudRect.x + hudRect.w + gap, level], [hudRect.x - gap - lw, level], [hudRect.x + (hudRect.w - lw) / 2, hudRect.y + hudRect.h + gap]);
       }
-      const clear = ([x, y]) => x >= 4 && y >= 4 && x + lw <= sw - 4 && y + lh <= sh - 4
-        && !taken.some((t) => x < t.x + t.w && x + lw > t.x && y < t.y + t.h && y + lh > t.y);
-      spot = tries.find(clear) || null;
+      const room = gap / 2; // clear of the bars and of the area's frame
+      const hits = (r, x, y) => x < r.x + r.w + room && x + lw > r.x - room && y < r.y + r.h + room && y + lh > r.y - room;
+      const spots = tries.map(([x, y]) => [Math.round(clamp(x, 4, sw - lw - 4)), Math.round(clamp(y, 4, sh - lh - 4))]);
+      const free = (overArea) => spots.find(([x, y]) => !taken.some((r) => hits(r, x, y)) && (overArea || !hits(a, x, y)));
+      spot = free(false) || free(true) || null;
     }
     if (show(ui.logos, !!spot)) place(ui.logos, spot[0], spot[1]);
   }
