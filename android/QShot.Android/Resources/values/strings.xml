@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">QShot</string>
+  <!-- QShot's page in Android's Accessibility settings (Resources/xml/accessibility_shortcut.xml) -->
+  <string name="shortcut_summary">Take a screenshot from any screen</string>
+  <string name="shortcut_intro">Tap QShot shortcut and choose Hold volume keys. Then holding both volume keys for a second opens QShot on any screen.</string>
+  <string name="shortcut_description">QShot opens with the screen as it was: choose an area, draw on it, save or share it, or lock it for a long screenshot. QShot gets no accessibility access from this: Android only opens it.</string>
+</resources>

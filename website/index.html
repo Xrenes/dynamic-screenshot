@@ -177,7 +177,7 @@
       <div class="wrap">
         <div class="head">
           <h2>Get QShot</h2>
-          <p>Windows is ready now. Linux and Android are on the way.</p>
+          <p>Windows and Android are ready now. Linux is on the way.</p>
         </div>
         <div class="platforms">
           <article class="platform live">
@@ -194,6 +194,19 @@
             </div>
             <p class="fine">Microsoft Store listing: coming soon.</p>
           </article>
+          <article class="platform live">
+            <div class="platform-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 3.3 8.6 5.7A8.3 8.3 0 0 0 3.8 12h16.4a8.3 8.3 0 0 0-4.8-6.3l1.4-2.4a.4.4 0 0 0-.7-.4l-1.4 2.5a8.6 8.6 0 0 0-5.4 0L7.9 2.9a.4.4 0 0 0-.7.4zM8.5 9a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm7 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zM3.8 13.2h16.4V19a2 2 0 0 1-2 2H5.8a2 2 0 0 1-2-2z"/></svg>
+            </div>
+            <h3>Android</h3>
+            <p class="status ok">Available now, <span data-android-version>version 1.0.0</span></p>
+            <p>Long screenshots of whole chats and pages: scroll, and QShot joins them. Start one from the notification shade, a Quick Settings tile or both volume keys. Android 10 or newer.</p>
+            <div class="stack">
+              <a class="btn btn-red btn-block" data-download="android" href="https://github.com/Xrenes/qshot/releases/download/android-v1.0.0/QShot-1.0.0-android.apk">Download for Android (.apk)</a>
+              <a class="btn btn-ghost btn-block" href="#install-android">How to install it</a>
+            </div>
+            <p class="fine">Free. It has no internet permission: nothing leaves your phone.</p>
+          </article>
           <article class="platform soon">
             <div class="platform-icon">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.3.2 2.3-.5 3.6-.8 1.4-2.6 3.3-2.9 5.6-.2 1.2.4 1.8 1 2.3-.4.6-.9 1.6.2 2.2 1.2.6 2.5-.3 3.5-.3s1.7.8 2.3.8 1.3-.8 2.3-.8 2.3.9 3.5.3c1.1-.6.6-1.6.2-2.2.6-.5 1.2-1.1 1-2.3-.3-2.3-2.1-4.2-2.9-5.6-.7-1.3-.5-2.3-.5-3.6C15.6 3.9 14.2 2 12 2zm-1.6 4.1c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1z"/></svg>
@@ -201,15 +214,6 @@
             <h3>Linux</h3>
             <p class="status">Coming soon</p>
             <p>The same tools for GNOME and KDE, on your Print Screen key.</p>
-            <div class="stack"><span class="btn btn-disabled btn-block" aria-disabled="true">Not available yet</span></div>
-          </article>
-          <article class="platform soon">
-            <div class="platform-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 3.3 8.6 5.7A8.3 8.3 0 0 0 3.8 12h16.4a8.3 8.3 0 0 0-4.8-6.3l1.4-2.4a.4.4 0 0 0-.7-.4l-1.4 2.5a8.6 8.6 0 0 0-5.4 0L7.9 2.9a.4.4 0 0 0-.7.4zM8.5 9a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm7 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zM3.8 13.2h16.4V19a2 2 0 0 1-2 2H5.8a2 2 0 0 1-2-2z"/></svg>
-            </div>
-            <h3>Android</h3>
-            <p class="status">Coming soon</p>
-            <p>Long screenshots of whole chats and pages, from one tap.</p>
             <div class="stack"><span class="btn btn-disabled btn-block" aria-disabled="true">Not available yet</span></div>
           </article>
         </div>
@@ -474,13 +478,14 @@
       <div class="wrap">
         <div class="head">
           <h2>Set up in under a minute. Remove it just as fast.</h2>
-          <p>One command to install it, one to remove it, step for step.</p>
+          <p>One command on Windows, one download on Android, step for step.</p>
         </div>
 
         <div class="tabs" role="tablist" aria-label="Ways to install">
           <button class="tab active" role="tab" aria-selected="true" data-tab="cmd">One command <span class="pill">Recommended</span></button>
           <button class="tab" role="tab" aria-selected="false" data-tab="msi">Installer file</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="store">Microsoft Store</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="android">Android</button>
         </div>
 
         <!-- One command -->
@@ -513,7 +518,7 @@
                   <p>A window shows each step while QShot downloads, checks and installs itself. No admin rights needed.</p>
                   <div class="mock terminal" data-terminal="install">
                     <div class="term-bar"><span></span><span></span><span></span><em>Windows PowerShell</em><button class="term-replay" type="button">Play again</button></div>
-                    <pre aria-label="What the window shows"><span class="t-dim">Finding the latest QShot...          </span><span class="t-ok">1.1.0</span>
+                    <pre aria-label="What the window shows"><span class="t-dim">Finding the latest QShot...          </span><span class="t-ok">1.2.0</span>
 <span class="t-dim">Downloading...                       </span><span class="t-red">██████████████████████████████</span><span class="t-ok"> 100%  in 6 s</span>
 <span class="t-dim">Checking the file is genuine...      </span><span class="t-ok">ok, it matches GitHub</span>
 <span class="t-dim">Installing for you (no admin)...     </span><span class="t-ok">done</span>
@@ -648,6 +653,47 @@
             <p>One click to install, no warnings, updates handled by Windows. Until then, the one-command install gives you the same app with no warnings on most PCs.</p>
           </div>
         </div>
+
+        <!-- Android -->
+        <div class="tab-panel" data-panel="android" hidden>
+          <div class="side-by-side">
+            <div class="column">
+              <h3 class="col-title"><span class="dot ok"></span>Install</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Download the APK on your phone</h4>
+                  <p><a class="btn btn-red btn-sm" data-download="android" href="https://github.com/Xrenes/qshot/releases/download/android-v1.0.0/QShot-1.0.0-android.apk">Download QShot for Android (.apk)</a></p>
+                  <p class="fine">Android 10 or newer, about 15 MB. Signed by QRARG, so later versions install over it.</p>
+                </li>
+                <li>
+                  <h4>Open it and tap Install</h4>
+                  <p>Open the file from the download notification. The first time, Android asks to let your browser install apps: turn on <strong>Allow from this source</strong>, go back, then tap <strong>Install</strong>. If Google Play Protect offers to scan the app, let it.</p>
+                </li>
+                <li>
+                  <h4>Open QShot: it sets itself up</h4>
+                  <p>It asks to show notifications, then offers <strong>Hold both volume keys</strong> (Android 11 or newer). Tap <strong>Turn on</strong>, and QShot's notification takes you through each step in Android's settings. On Android 13 and newer, Android first blocks this for apps from a downloaded file; the notification shows how to allow it.</p>
+                </li>
+                <li>
+                  <h4>Take a screenshot</h4>
+                  <p>Hold Volume Up and Volume Down together for a second, or tap <strong>Screenshot</strong> in QShot's notification. Android asks to allow the screen capture the first time; QShot then stays ready until you turn it off or restart the phone.</p>
+                </li>
+              </ol>
+            </div>
+            <div class="column">
+              <h3 class="col-title"><span class="dot bad"></span>Uninstall</h3>
+              <ol class="howto">
+                <li>
+                  <h4>Touch and hold QShot's icon</h4>
+                  <p>On the home screen or in the app list, then tap <strong>App info</strong>.</p>
+                </li>
+                <li>
+                  <h4>Tap Uninstall, then OK</h4>
+                  <p>The screenshots you saved stay in <strong>Pictures › QShot</strong>.</p>
+                </li>
+              </ol>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -659,7 +705,7 @@
           <p>Before each release, QShot tests itself: it opens its own capture screen, moves the real mouse, presses real keys and checks the result. These pictures come straight from those runs.</p>
         </div>
         <div class="stats">
-          <div><strong>316</strong><span>automatic checks of the engine: stitching, saving, PDF, text, settings</span></div>
+          <div><strong>347</strong><span>automatic checks of the engine: stitching, saving, PDF, text, settings</span></div>
           <div><strong>200+</strong><span>checks driven by real mouse and keyboard input</span></div>
           <div><strong>4</strong><span>directions of scrolling capture, tested on our own pages and in Edge</span></div>
         </div>
@@ -690,8 +736,8 @@
           </ul>
           <p>QShot is one of the products leaving our labs: research tools made ready for everyone to use.</p>
           <div class="cta-row">
-            <a class="btn btn-red" href="https://xrenes.github.io/qrarg/">Visit QRARG</a>
-            <a class="btn btn-ghost" href="https://xrenes.github.io/qrarg/products">More QRARG products</a>
+            <a class="btn btn-red" href="https://qrarg.com/">Visit QRARG</a>
+            <a class="btn btn-ghost" href="https://qrarg.com/products">More QRARG products</a>
           </div>
         </div>
         <figure class="longshot">
@@ -727,7 +773,7 @@
         <a href="#download">Download</a>
         <a href="#install">Install and uninstall</a>
         <a href="https://github.com/Xrenes/qshot/releases">Release notes</a>
-        <a href="https://xrenes.github.io/qrarg/">QRARG</a>
+        <a href="https://qrarg.com/">QRARG</a>
       </nav>
       <p class="fine">© 2026 QRARG, Quantum Robotics &amp; Automation Research Group. All rights reserved.</p>
     </div>

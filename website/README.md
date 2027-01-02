@@ -35,8 +35,14 @@ and serve the site over **HTTPS** only.
 
 - **New release:** nothing to change. The page and the install script always pick the newest GitHub release.
   The install script needs the release's `.msi` to have a SHA-256 digest, which GitHub adds to every uploaded file.
-- **Linux / Android ready:** in the Download section, change that card's class from `soon` to `live`, its status
-  text, and swap the "Not available yet" button for a real link.
+- **New Android version:** in `android/QShot.Android`, raise `ApplicationDisplayVersion` and `ApplicationVersion`,
+  build with `dotnet publish -c Release -p:QShotPublic=true` (signed with QRARG's key, see the project file), and
+  publish the APK as a release of its own:
+  `gh release create android-vX.Y.Z QShot-X.Y.Z-android.apk --latest=false`. The page finds the newest Android
+  release by itself. `--latest=false` matters: the Windows app's updater, `install.ps1` and this page read GitHub's
+  *latest* release for Windows.
+- **Linux ready:** in the Download section, change that card's class from `soon` to `live`, its status text, and
+  swap the "Not available yet" button for a real link.
 - **Microsoft Store listing:** fill the "Microsoft Store" tab in the Install section and add the Store badge to the
   Windows card.
 - **New QRARG pictures:** `DynamicScreenshot.exe --selftest --pictures --report <folder>` opens QRARG's Projects page

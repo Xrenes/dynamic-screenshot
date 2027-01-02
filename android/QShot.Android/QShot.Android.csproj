@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- QShot for Android: the app opens on its settings; a notification, a Quick Settings tile, holding both volume keys
+       (Android's accessibility shortcut) or holding Home (QShot as the digital assistant) opens the capture screen: the
+       screen frozen with a frame, and one bar (Pen, Close, four actions or tools that swipe, Lock; then Start and Stop
+       for a long, scrolling screenshot, joined by the same engine as the Windows app). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationId>com.qrarg.qshot</ApplicationId>
+    <!-- The version people see, and Android's number for it (major * 10000 + minor * 100 + patch): each release's is higher. -->
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>10000</ApplicationVersion>
+    <RootNamespace>QShot.Android</RootNamespace>
+  </PropertyGroup>
+
+  <!-- Release builds are signed with QRARG's key for QShot, kept outside the repo (with its password in the file next to
+       it). Android installs an update only over the same key, so it must never be lost: keep a copy of both files. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And Exists('$(USERPROFILE)\.qshot\signing\qshot-android-release.keystore')">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(USERPROFILE)\.qshot\signing\qshot-android-release.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>qshot</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>file:$(USERPROFILE)\.qshot\signing\qshot-android-release.password</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>file:$(USERPROFILE)\.qshot\signing\qshot-android-release.password</AndroidSigningKeyPass>
+  </PropertyGroup>
+
+  <!-- The APK for the website (dotnet publish -c Release -p:QShotPublic=true): one file for every common phone (64- and
+       32-bit ARM, and x64 for Chromebooks), without the test page the phone checks use. -->
+  <PropertyGroup Condition="'$(QShotPublic)' == 'true'">
+    <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <DefineConstants>$(DefineConstants);QSHOT_PUBLIC</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DynamicScreenshot.Core\DynamicScreenshot.Core.csproj" />
+  </ItemGroup>
+
+</Project>

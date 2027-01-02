@@ -46,7 +46,7 @@
   });
 
   // ---- Install tabs ----
-  // A link to #install-msi or #install-store opens that tab (handy for sharing a link to one way of installing).
+  // A link to #install-msi, #install-store or #install-android opens that tab (handy for sharing a link to one way of installing).
   const tabs = document.querySelectorAll(".tab");
   const showTab = (name) => {
     tabs.forEach((t) => {
@@ -62,7 +62,7 @@
   };
   tabs.forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
   const fromHash = () => {
-    const match = /^#install-(cmd|msi|store)$/.exec(location.hash);
+    const match = /^#install-(cmd|msi|store|android)$/.exec(location.hash);
     if (match) {
       showTab(match[1]);
       document.getElementById("install")?.scrollIntoView();
@@ -73,7 +73,7 @@
 
   // ---- Newest release: version number, download links, and the installer's size for the install window ----
   // Without a connection (or if GitHub is busy) the buttons keep pointing at the releases page.
-  const release = { version: "1.1.0", bytes: 69230592 };
+  const release = { version: "1.2.0", bytes: 69419008 };
   fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
     .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
     .then((data) => {
@@ -93,6 +93,25 @@
         document.querySelectorAll("[data-latest-version]").forEach((el) => (el.textContent = `version ${version}`));
       }
       if (files.msi?.size) release.bytes = files.msi.size;
+    })
+    .catch(() => {});
+
+  // ---- Newest Android release: QShot for Android comes in releases of its own (tagged android-v…), never marked
+  // latest, so the Windows app's updater and the install script keep finding Windows. Without a connection the
+  // Android buttons keep pointing at the APK of 1.0.0.
+  fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: "application/vnd.github+json" } })
+    .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
+    .then((list) => {
+      const isApk = (asset) => asset.name.toLowerCase().endsWith(".apk");
+      const found = Array.isArray(list) ? list.find((r) => !r.draft && !r.prerelease && r.assets?.some(isApk)) : null;
+      if (!found) return;
+      const apk = found.assets.find(isApk);
+      document.querySelectorAll('[data-download="android"]').forEach((link) => {
+        link.href = apk.browser_download_url;
+        link.title = `${apk.name}, ${(apk.size / 1048576).toFixed(0)} MB`;
+      });
+      const version = (found.tag_name || "").replace(/^android-v?/i, "").replace(/[^0-9A-Za-z.+-]/g, "").slice(0, 24);
+      if (version) document.querySelectorAll("[data-android-version]").forEach((el) => (el.textContent = `version ${version}`));
     })
     .catch(() => {});
 
