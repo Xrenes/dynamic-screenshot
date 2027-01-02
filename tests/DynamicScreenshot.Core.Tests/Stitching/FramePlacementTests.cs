@@ -96,6 +96,51 @@ public sealed class FramePlacementTests
     public void Identity_MovesNothing() =>
         Assert.Equal((0, 0), FramePlacement.Identity(StitchAxis.Vertical, FrameLength).OffsetAt(10));
 
+    [Fact]
+    public void ABoxAcrossTheFootersEdge_IsCutThere_SoEveryRowItCoveredStaysCovered()
+    {
+        var footer = TestImages.Bar(700, 30, color: 0x5F203A);
+        int body = FrameLength - footer.Height;
+        var first = WithFooter(0, body, footer);
+        var session = new StitchSession(first, StitchAxis.Vertical);
+        session.AddFrame(WithFooter(250, body, footer));
+        session.AddFrame(WithFooter(500, body, footer));
+        var placement = session.FirstFramePlacement;
+        var composed = session.Compose();
+
+        var pieces = placement.Split(400, 490); // the last rows of the content and the top of the footer
+
+        Assert.Equal(2, pieces.Count);
+        Assert.Equal(placement.FooterShift, pieces[^1].Dy);
+        foreach (var piece in pieces)
+        {
+            int start = (int)piece.Start, rows = (int)(piece.End - piece.Start);
+            Assert.True(composed.CropRows(start + piece.Dy, rows).ContentEquals(first.CropRows(start, rows)), $"rows {start} to {piece.End} went with their content");
+        }
+    }
+
+    [Fact]
+    public void ABoxOverHeaderContentAndFooter_BecomesThreePieces_EvenDrawnUpwards()
+    {
+        var placement = new FramePlacement(StitchAxis.Vertical, FrameLength, HeaderLines: 40, FooterLines: 30, BodyShift: 700, FooterShift: 2000, CrossShift: -12);
+
+        Assert.Equal(
+            [new PlacedSpan(10, 40, -12, 0), new PlacedSpan(40, 470, -12, 700), new PlacedSpan(470, 490, -12, 2000)],
+            placement.Split(490, 10));
+    }
+
+    [Fact]
+    public void PiecesThatMoveAlike_StayOnePiece()
+    {
+        // Scrolled down: the header and the content both stayed where they were, so nothing is cut at the header's edge.
+        var placement = new FramePlacement(StitchAxis.Vertical, FrameLength, HeaderLines: 40, FooterLines: 0, BodyShift: 0, FooterShift: 0, CrossShift: 0);
+
+        Assert.Equal([new PlacedSpan(10, 300, 0, 0)], placement.Split(10, 300));
+    }
+
     private static PixelBuffer WithHeader(PixelBuffer header, int offset, int body) =>
         PixelBuffer.StackVertically([header, Page.CropRows(offset, body)]);
+
+    private static PixelBuffer WithFooter(int offset, int body, PixelBuffer footer) =>
+        PixelBuffer.StackVertically([Page.CropRows(offset, body), footer]);
 }

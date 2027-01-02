@@ -30,6 +30,7 @@ internal enum MarkTool
 internal sealed class Mark
 {
     private Paint? _paint;
+    private Paint? _solid;
     private Path? _path;
 
     public required MarkTool Tool { get; init; }
@@ -67,13 +68,23 @@ internal sealed class Mark
         Number = Number,
     };
 
+    /// <summary>The same blur or blacked-out box over another box (a blur is made again from the picture it lands on).</summary>
+    public Mark Over(RectF box) => new()
+    {
+        Tool = Tool,
+        Color = Color,
+        Size = Size,
+        Points = [new PointF(box.Left, box.Top), new PointF(box.Right, box.Bottom)],
+    };
+
     /// <summary>The box between the first and the last point (boxes, circles, blur, redact).</summary>
     public RectF Box() => new(Math.Min(First.X, Last.X), Math.Min(First.Y, Last.Y), Math.Max(First.X, Last.X), Math.Max(First.Y, Last.Y));
 
     /// <summary>Forget what was worked out from the points (they changed while the finger moved).</summary>
     public void Touched() => _path = null;
 
-    public void Draw(Canvas canvas)
+    /// <param name="saving">For the saved picture: a blur that isn't made is a solid box there, so nothing under it shows.</param>
+    public void Draw(Canvas canvas, bool saving = false)
     {
         switch (Tool)
         {
@@ -112,6 +123,10 @@ internal sealed class Mark
                 {
                     var a = PatchArea;
                     canvas.DrawBitmap(Patch, null, new RectF(a.X, a.Y, a.Right, a.Bottom), null);
+                }
+                else if (saving || Making is { IsCompleted: true })
+                {
+                    canvas.DrawRect(Box(), _solid ??= QShotUi.Fill(unchecked((int)0xFFA3A9B7))); // the blur couldn't be made: solid, never see-through
                 }
                 else
                 {
@@ -395,14 +410,14 @@ internal sealed class MarkBoard
         Changed?.Invoke();
     }
 
-    public void Draw(Canvas canvas)
+    public void Draw(Canvas canvas, bool saving = false)
     {
         foreach (var mark in Items)
         {
-            mark.Draw(canvas);
+            mark.Draw(canvas, saving);
         }
 
-        _drawing?.Draw(canvas);
+        _drawing?.Draw(canvas, saving);
     }
 
     /// <summary>Waits for the blurs still being made.</summary>
@@ -417,7 +432,7 @@ internal sealed class MarkBoard
         {
             using var canvas = new Canvas(bitmap);
             canvas.Translate(-x, -y);
-            Draw(canvas);
+            Draw(canvas, saving: true);
         }
 
         return bitmap;
@@ -425,13 +440,27 @@ internal sealed class MarkBoard
 
     /// <summary>
     /// Marks drawn on the area before a long screenshot started, moved to where their content ended up in it: as on
-    /// Windows, with the first frame's placement (a sticky header stays at the top, the rest moves with the page).
+    /// Windows, with the first frame's placement (a sticky header stays at the top, the rest moves with the page). A blur
+    /// or a blacked-out box is cut where a sticky header or footer begins or ends, and each piece goes with its own rows,
+    /// so everything it covered stays covered.
     /// </summary>
     public static IEnumerable<Mark> Place(CarriedMarks carried, FramePlacement placement)
     {
         var area = carried.Area;
         foreach (var mark in carried.Marks)
         {
+            if (mark.Tool is MarkTool.Blur or MarkTool.Redact)
+            {
+                var box = mark.Box();
+                foreach (var piece in placement.Split(box.Top - area.Y, box.Bottom - area.Y))
+                {
+                    float left = box.Left - area.X + piece.Dx;
+                    yield return mark.Over(new RectF(left, (float)piece.Start + piece.Dy, left + box.Width(), (float)piece.End + piece.Dy));
+                }
+
+                continue;
+            }
+
             var (dx, dy) = placement.OffsetAt(mark.First.Y - area.Y);
             yield return mark.Moved(dx - area.X, dy - area.Y);
         }
@@ -490,6 +519,7 @@ internal sealed class MarkBoard
         catch (Exception ex)
         {
             Log.Error(Tag, ex.ToString());
+            Changed?.Invoke(); // drawn as a solid box now
         }
         finally
         {
