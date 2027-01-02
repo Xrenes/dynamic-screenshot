@@ -28,4 +28,63 @@ public sealed record FramePlacement(StitchAxis Axis, int FrameLength, int Header
                 : BodyShift;
         return Axis == StitchAxis.Vertical ? (CrossShift, shift) : (shift, CrossShift);
     }
+
+    /// <summary>
+    /// The span from <paramref name="start"/> to <paramref name="end"/> along the scroll axis, cut where a sticky strip
+    /// begins or ends, each piece with the move of its own rows (<see cref="OffsetAt"/>). A blur or a blacked-out box
+    /// that reaches across a header's or footer's edge then still covers every row it covered; pieces that move alike
+    /// stay one piece.
+    /// </summary>
+    public IReadOnlyList<PlacedSpan> Split(double start, double end)
+    {
+        if (end < start)
+        {
+            (start, end) = (end, start);
+        }
+
+        var cuts = new List<double> { start };
+        foreach (double edge in StripEdges())
+        {
+            if (edge > start && edge < end && !cuts.Contains(edge))
+            {
+                cuts.Add(edge);
+            }
+        }
+
+        cuts.Add(end);
+        cuts.Sort();
+        var pieces = new List<PlacedSpan>();
+        for (int i = 0; i + 1 < cuts.Count; i++)
+        {
+            var (dx, dy) = OffsetAt((cuts[i] + cuts[i + 1]) / 2);
+            if (pieces.Count > 0 && pieces[^1].Dx == dx && pieces[^1].Dy == dy)
+            {
+                pieces[^1] = pieces[^1] with { End = cuts[i + 1] };
+            }
+            else
+            {
+                pieces.Add(new PlacedSpan(cuts[i], cuts[i + 1], dx, dy));
+            }
+        }
+
+        return pieces;
+    }
+
+    private IEnumerable<double> StripEdges()
+    {
+        if (HeaderLines > 0)
+        {
+            yield return 0;
+            yield return HeaderLines;
+        }
+
+        if (FooterLines > 0)
+        {
+            yield return FrameLength - FooterLines;
+            yield return FrameLength;
+        }
+    }
 }
+
+/// <summary>A piece of a span along the scroll axis of the first frame, and the move that takes it onto the composed screenshot.</summary>
+public readonly record struct PlacedSpan(double Start, double End, int Dx, int Dy);
