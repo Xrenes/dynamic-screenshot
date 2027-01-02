@@ -239,6 +239,8 @@ src/DynamicScreenshot.App    WPF app: tray, hotkey, capture overlay, scrolling e
   Editor/                    Editor window, tools, annotation rendering, export sheet
   Interop/                   Win32: screen capture, hotkey, window discovery, scroll input
   Diagnostics/               Built-in end-to-end and UI self-test
+android/QShot.Android        QShot for Android (.NET for Android): capture screen, long screenshots joined by Core,
+                             notification, Quick Settings tile and both volume keys; releases: website/README.md
 tests/                       xUnit tests for Core
 tools/make-icon.ps1          Generates the app icon
 ```

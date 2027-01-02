@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QShot's mark for themed icons: the mark's 24 units fill the middle 48 of the icon's 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <group android:translateX="30" android:translateY="30" android:scaleX="2" android:scaleY="2">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M5,9.5 V5 H9.5 M14.5,5 H19 V9.5 M19,14.5 V19 H14.5 M9.5,19 H5 V14.5 M9,11 L12,14 L15,11" />
+  </group>
+</vector>

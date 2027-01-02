@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QShot as a target of Android's accessibility shortcut (ShortcutActivity): holding both volume keys, or the
+     accessibility button, opens the capture screen. Android shows these words on QShot's page in Accessibility. -->
+<accessibility-shortcut-target xmlns:android="http://schemas.android.com/apk/res/android"
+    android:summary="@string/shortcut_summary"
+    android:intro="@string/shortcut_intro"
+    android:description="@string/shortcut_description" />
